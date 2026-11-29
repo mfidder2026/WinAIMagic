@@ -152,8 +152,18 @@ public static class TestModels
             "minimax" => Index("minimax-m3", 60, dense, (memory - dense) / 57, firstExpertLayer: 3, contextLength: 1 << 20),
             "mistral" => Index("mistral3", 34, dense, 0, contextLength: 262144),
             "ling" => Index("bailingmoe3", 24, dense, (memory - dense) / 23, firstExpertLayer: 1, contextLength: 131072),
+            "inkling" => Looped(Index("inkling2_loop", 24, dense, (memory - dense) / 24, contextLength: 1 << 20), 6, 18, 3),
             _ => Index(m.Id.StartsWith("qwen3.8") ? "qwen4exp" : "qwen35moe", 40, dense, (memory - dense) / 40, contextLength: 262144),
         };
+    }
+
+    /// <summary>Inkling-2-Mini's loop: layers start to end (exclusive) run `count` times per token.</summary>
+    private static GGUFIndex Looped(GGUFIndex idx, int start, int end, int count)
+    {
+        idx.Metadata[idx.Architecture + ".loop.start"] = (uint)start;
+        idx.Metadata[idx.Architecture + ".loop.end"] = (uint)end;
+        idx.Metadata[idx.Architecture + ".loop.count"] = (uint)count;
+        return idx;
     }
 
     public static string Sha(byte[] b) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(b));

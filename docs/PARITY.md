@@ -1,4 +1,4 @@
-# Parity with MacAIMagic 1.14.16
+# Parity with MacAIMagic 1.14.16 (WinAIMagic 1.14.17)
 
 How this version relates to MacAIMagic at commit `7702cf5`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
 
@@ -37,6 +37,16 @@ How this version relates to MacAIMagic at commit `7702cf5`, the last Mac commit 
 | `Support/Voice`, `ModernSpeech`, `AgentSettingsView` | `App/Speech`, `App/Microphone`, `Engine/SpeechEngine`, `Chat/Agent/SpeechText`, `App/Views/AgentTab` | Adapted: reading aloud with Windows' voices; speaking and Telegram voice messages through the speech engine with Whisper large-v3-turbo instead of SpeechAnalyzer, both on the PC |
 
 ## Taken over since the first port
+
+### Here first (1.14.17): Inkling-2-Mini and the second engine on b12828
+
+No new Mac commits after `7702cf5`. On the owner's request ("Magnitude and Inkling mini" for both versions; Magnitude turned out to be an engine, not a model, so only Inkling-2-Mini), this version adds a model the Mac has not got yet:
+
+- **The second engine moves from `ddf48f8` to release b12828 (2026-11-28)**: v1.1.0 brought Inkling 2 Mini's looped layers. The patches were rebased: 0001 (DeepSeek's split Engram) with both sides' Engram fields; 0002 (expert streaming) from the Mac's rebase on `2cbe0ec`, keeping upstream's new lookup (`llama_moe_cache::build_lookup`, which took over the CPU part) and adding only the guessed read-ahead, the parallel uploads and the warm start, with the Windows prefetch that was 0003 and a `MAX_PATH` fallback (upstream no longer defines `PATH_MAX` on Windows); 0004 (Ctrl-Break) is upstream's own now. Measured on this PC, old against new engine, the app's arguments: Ministral-3-8B 68.5 -> 68.6 tok/s, Qwen3.6-35B-A3B 35.9 -> 37.0 tok/s, prompts the same or faster; the texts differ slightly (new kernels). Not tested: DeepSeek's Engram and streaming from the SSD (no such model on this PC).
+- **Inkling-2-Mini Q4** (unsloth UD-Q4_K_XL, 17.6 GB, Apache 2.0, pinned at `8078d14`, vision mmproj-F16): `memory` and `dense` from its headers (17.62 and 1.82 GB), KV 32,768 bytes per token in 16 bits (8 full-attention layers, measured: 512 MiB at 16K). Never recommended. Measured with the app's arguments on the 5060 Ti: load 8 s, 13.4 GB VRAM, prompt 565 tok/s, writing 25.4 tok/s, a one-line change 43.4 tok/s with ngram-mod; correct Dutch answers and a correct picture.
+- **A looped model keeps its loop on the card** (`GGUFIndex.Loop`, `MemoryPlanner.RamOrder`): the experts of the layers outside the loop go to RAM first, passed as `--override-tensor` instead of `--n-cpu-moe`. 10 layers in RAM: layers 0-9 20.0 tok/s, layers 0-5 and 18-21 26.5 tok/s. Tests: LoopedModelTests.
+- **Inkling never gets a thinking budget of 0**: with 0 it wrote its template's own tokens instead of an answer, and with thinking off in its template it still thinks; with thinking off it gets 64 tokens (`ChatClient.InklingLeastThinking`). Test: InklingNeverGetsABudgetOfZero.
+- For the Mac: its engine needs the same move (Inkling 2 Mini's Metal path is in v1.1.0, with later Metal fixes); its patch 0002 on `2cbe0ec` merges onto b12828 as described above.
 
 ### Up to `7702cf5` (1.14.16): Qwen's sampling, trimmed tool output, ngram-mod without MTP, Compare, long skills, the browser in the background, Portable
 

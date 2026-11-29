@@ -69,4 +69,16 @@ public class QwenRequestTests : ChatTest
         Assert.Equal(1.0, other["top_p"]!.GetValue<double>());
         Assert.Null(other["top_k"]);
     }
+
+    /// <summary>Inkling-2-Mini with a thinking budget of 0 wrote its template's own tokens instead of an answer (measured on the 5060 Ti):
+    /// with thinking off it gets a small budget, every other model still 0.</summary>
+    [Fact]
+    public void InklingNeverGetsABudgetOfZero()
+    {
+        Settings.Shared.Thinking = false;
+        var inkling = new ChatClient { ModelFamily = () => "inkling" }.StreamBody(History(), null);
+        Assert.Equal(ChatClient.InklingLeastThinking, inkling["thinking_budget_tokens"]!.GetValue<int>());
+        Assert.NotNull(inkling["reasoning_budget_message"]);
+        Assert.Equal(0, new ChatClient { ModelFamily = () => "glm" }.StreamBody(History(), null)["thinking_budget_tokens"]!.GetValue<int>());
+    }
 }

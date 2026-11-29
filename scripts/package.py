@@ -154,7 +154,8 @@ def scan():
     """Brief §2.2: the upstream name is only in the notices, licence files and download URLs of the catalog."""
     hits = []
     allowed = ("THIRD_PARTY_NOTICES.md", "LICENSE")
-    pattern = re.compile(rb"maya", re.I)
+    # a whole word: compressed GPU code holds random letters, and the CUDA build of b12828 had "MaYaK" in it
+    pattern = re.compile(rb"(?<![A-Za-z])maya(?![A-Za-z])", re.I)
     for p in APP.rglob("*"):
         if not p.is_file() or p.name.startswith(allowed):
             continue

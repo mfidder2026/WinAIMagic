@@ -1,7 +1,10 @@
 #!/bin/sh
-# Fetches llama.cpp for the second engine at the commit the Mac app pins and applies engine/llama-patches.
+# Fetches llama.cpp for the second engine and applies engine/llama-patches. The commit is release b12828 (2026-11-28): v1.1.0 brought
+# Inkling 2 Mini (its looped layers), b12828 its later fixes; the Mac pinned ddf48f8 until then. The patches were rebased onto it: 0001 (DeepSeek's
+# split Engram) and 0002 (expert streaming: the Mac's rebase on 2cbe0ec, its guessed read-ahead kept on top of upstream's new
+# lookup, with the Windows prefetch that was 0003). The Ctrl-Break handler that was 0004 is upstream's own now.
 set -e
-COMMIT=ddf48f85c933c1f438212a02eb21e7b001d2d37d
+COMMIT=2881150433e320c3167fd54745d37b993863da2c
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEST="$ROOT/engine/llama.cpp"
 [ -f "$DEST/CMakeLists.txt" ] && { echo "already there: $DEST"; exit 0; }

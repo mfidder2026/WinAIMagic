@@ -89,7 +89,11 @@ public sealed class LlamaEngine : EngineBase
         };
         if (plan.TensorSplit.Count == 0)
         {
-            if (plan.GpuLayers > 0) args.AddRange(new[] { "--n-cpu-moe", plan.CpuMoELayers.ToString(CultureInfo.InvariantCulture) });
+            // the first N layers: --n-cpu-moe; another choice (a looped model keeps its loop on the card): the layers by name
+            bool firstLayers = plan.HostExpertLayers.Select((il, i) => il == i).All(x => x);
+            if (plan.GpuLayers > 0 && firstLayers) args.AddRange(new[] { "--n-cpu-moe", plan.CpuMoELayers.ToString(CultureInfo.InvariantCulture) });
+            else if (plan.GpuLayers > 0)
+                args.AddRange(new[] { "--override-tensor", $"blk\\.({string.Join("|", plan.HostExpertLayers)})\\.ffn_(up|down|gate|gate_up)_(ch|)exps=CPU" });
         }
         else
         {

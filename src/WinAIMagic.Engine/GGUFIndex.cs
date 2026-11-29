@@ -47,6 +47,14 @@ public sealed class GGUFIndex
 
     public string Architecture => Metadata.TryGetValue("general.architecture", out var v) && v is string s ? s : "";
 
+    /// <summary>The layers a looped model runs more than once per token: Inkling-2-Mini runs its layers 6 to 17 three times
+    /// (&lt;arch&gt;.loop.start, .loop.end exclusive, .loop.count). Null for a model without a loop.</summary>
+    public (int Start, int End, int Count)? Loop =>
+        Metadata.TryGetValue(Architecture + ".loop.start", out var a) && AsInt(a) is int start
+        && Metadata.TryGetValue(Architecture + ".loop.end", out var b) && AsInt(b) is int end && end > start
+            ? (start, end, Metadata.TryGetValue(Architecture + ".loop.count", out var c) && AsInt(c) is int n ? n : 1)
+            : null;
+
     /// <summary>&lt;arch&gt;.context_length: the longest context the model was made for (0 = unknown).</summary>
     public int ContextLength
     {
@@ -62,7 +70,9 @@ public sealed class GGUFIndex
     /// qwen35moe: from the measurement on the 5060 Ti (14.0 GB in all at 64K with 20 layers of experts on the card).
     /// mistral3: 34 layers without compressed attention, measured on the 5060 Ti (8K, 16K and 32K use 7050, 8160 and 10370 MiB).
     /// bailingmoe3 (Ling 3.0): 18 of its 24 layers have linear attention with a fixed state, the other 6 compressed attention; measured on
-    /// the 5060 Ti (8K, 16K, 32K and 64K use 6829, 6899, 7039 and 7319 MiB in 16 bits: 70 MiB per 8K).</summary>
+    /// the 5060 Ti (8K, 16K, 32K and 64K use 6829, 6899, 7039 and 7319 MiB in 16 bits: 70 MiB per 8K).
+    /// inkling2_loop (Inkling-2-Mini): 8 of its 24 layers have full attention, the others a sliding window of 1024 positions with a
+    /// fixed cache; measured on the 5060 Ti: 512 MiB for 16K positions in 16 bits.</summary>
     public ulong KvBytesPerToken => Architecture switch
     {
         "deepseek41" or "deepseek4" => 5_600,
@@ -71,6 +81,7 @@ public sealed class GGUFIndex
         "qwen35moe" => 16_000,
         "mistral3" => 142_000,
         "bailingmoe3" => 9_000,
+        "inkling2_loop" => 32_768,
         _ => 32_000,
     };
 

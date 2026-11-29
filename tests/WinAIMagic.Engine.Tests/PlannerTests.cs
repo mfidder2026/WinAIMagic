@@ -245,7 +245,9 @@ public class ThreeTierTests : EngineTest
         Assert.Equal(MemoryPlanner.Fit.Fits, MemoryPlanner.FitFor(byId["ling-3.0-tiny-q4"], small));
         // Heretic is Qwen3.6 without refusals, a little smaller: it fits where Qwen3.6 does
         Assert.Equal(MemoryPlanner.Fit.Fits, MemoryPlanner.FitFor(byId["qwen3.6-35b-a3b-heretic-q4"], small));
-        foreach (var m in ModelCatalog.Shared.Models.Where(m => m.Id is not ("qwen3.6-35b-a3b-q4" or "qwen3.6-35b-a3b-heretic-q4" or "ministral-3-8b-q4" or "ling-3.0-tiny-q4")))
+        // Inkling-2-Mini (18 GB) fits in 8 GB of VRAM and 32 GB of RAM
+        Assert.Equal(MemoryPlanner.Fit.Fits, MemoryPlanner.FitFor(byId["inkling-2-mini-q4"], small));
+        foreach (var m in ModelCatalog.Shared.Models.Where(m => m.Id is not ("qwen3.6-35b-a3b-q4" or "qwen3.6-35b-a3b-heretic-q4" or "ministral-3-8b-q4" or "ling-3.0-tiny-q4" or "inkling-2-mini-q4")))
             Assert.Equal(MemoryPlanner.Fit.Streams, MemoryPlanner.FitFor(m, small));
         Assert.Equal(MemoryPlanner.Fit.Fits, MemoryPlanner.FitFor(byId["deepseek-v4.1-flash-compact"], big));
         Assert.Equal(MemoryPlanner.Fit.Streams, MemoryPlanner.FitFor(byId["deepseek-v4.1-flash-q4"], big));
@@ -660,5 +662,56 @@ public class SmallPcTests : EngineTest
     public void TheCacheIsNotLimitedOnASeparateCard()
     {
         Assert.True(PlanAt(Pc(12), MemoryPlanner.TinyPcContext).ExpertCache > 4_000_000_000);
+    }
+}
+
+/// <summary>Inkling-2-Mini runs its layers 6 to 17 three times per token: an expert of theirs in RAM is read three times, so the layers
+/// outside the loop go to RAM first. Measured on the 5060 Ti (16 GB card, 128 GB RAM, 64K context): 10 layers in RAM, layers 0-9
+/// 20.0 tok/s, layers 0-5 and 18-21 26.5 tok/s.</summary>
+public class LoopedModelTests : EngineTest
+{
+    private static readonly ModelInfo Inkling = ModelCatalog.Shared.Model("inkling-2-mini-q4")!;
+    private static readonly GGUFIndex Index = TestModels.IndexOf(Inkling);
+
+    private static SystemInfo Pc(int vram, int ram) =>
+        SystemInfo.Simulated(vram == 0 ? FakeGpuBackend.Cpu() : FakeGpuBackend.Nvidia(vram), ram, 20);
+
+    [Fact]
+    public void ALoopedModelKeepsItsLoopOnTheCard()
+    {
+        Assert.Equal((6, 18, 3), Index.Loop);
+        var plan = MemoryPlanner.Plan(Index, Pc(16, 128), 65_536, false);
+        Assert.True(plan.FitsInMemory);
+        Assert.Equal([0, 1, 2, 3, 4, 5, 18, 19, 20, 21], plan.HostExpertLayers);     // this PC's plan, the measured one
+        var args = new LlamaEngine(port: 9000).Arguments(new EngineStart(Inkling, ["m.gguf"], plan, FakeGpuBackend.Nvidia(16))).ToList();
+        Assert.DoesNotContain("--n-cpu-moe", args);
+        Assert.Equal(@"blk\.(0|1|2|3|4|5|18|19|20|21)\.ffn_(up|down|gate|gate_up)_(ch|)exps=CPU", args[args.IndexOf("--override-tensor") + 1]);
+    }
+
+    [Fact]
+    public void TheLoopGoesToRamOnlyWhenTheRestIsThere()
+    {
+        // an 8 GB card: all 12 layers outside the loop first, then the loop from its start
+        var small = MemoryPlanner.Plan(Index, Pc(8, 32), 65_536, false);
+        Assert.True(small.FitsInMemory);
+        var outside = new[] { 0, 1, 2, 3, 4, 5, 18, 19, 20, 21, 22, 23 };
+        Assert.Subset(small.HostExpertLayers.ToHashSet(), outside.ToHashSet());
+        Assert.True(small.HostExpertLayers.Count > outside.Length);
+        // a model without a loop keeps --n-cpu-moe and its first layers
+        Assert.Equal([0, 1, 2], MemoryPlanner.RamOrder([0, 1, 2], null).ToList());
+        Assert.Equal([0, 5, 1, 2], MemoryPlanner.RamOrder([0, 1, 2, 5], (1, 3, 3)).ToList());
+    }
+
+    /// <summary>Never "too big" (ThereIsNoThirdLabel): a 16 GB card, an 8 GB card and no card all get a plan.</summary>
+    [Fact]
+    public void EveryPcGetsAPlanForInkling()
+    {
+        foreach (var (vram, ram) in new[] { (16, 32), (8, 32), (8, 16), (0, 32), (0, 16) })
+        {
+            var s = Pc(vram, ram);
+            var plan = MemoryPlanner.Plan(Index, s, MemoryPlanner.ContextSize(Index, s, 65_536, false, EngineKind.Llama), false);
+            Assert.True(plan.ContextSize >= 16_384, $"{vram}/{ram}");
+            Assert.Equal(ram >= 32 ? PlanLabel.FitsInVramRam : PlanLabel.StreamsFromSsd, plan.Label);
+        }
     }
 }

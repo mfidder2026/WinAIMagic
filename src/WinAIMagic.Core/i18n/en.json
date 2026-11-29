@@ -139,6 +139,7 @@
  "180B MoE · 6B actief · 4 bit · 83 GB in het geheugen · MTP voor sneller schrijven": "180B MoE · 6B active · 4 bit · 83 GB in memory · MTP for faster writing",
  "2. Een directe kabel verschijnt in Windows als netwerkverbinding en krijgt vanzelf een adres (169.254.x.x). Dat hoef je niet in te stellen.": "2. A direct cable shows up in Windows as a network connection and gets an address by itself (169.254.x.x). You do not have to set anything.",
  "2. Op elke Mac: Systeeminstellingen → Netwerk → Thunderbolt-brug moet 'Verbonden' tonen (macOS kent zelf adressen toe).": "2. On each Mac: System Settings → Network → Thunderbolt Bridge must show 'Connected' (macOS assigns the addresses itself).",
+ "26B MoE · 5B actief · 4 bit · 18 GB in het geheugen · nieuw, kijkt ook naar afbeeldingen": "26B MoE · 5B active · 4 bit · 18 GB in memory · new, also looks at images",
  "3. Installeer MacAIMagic op de helpers, kies daar 'Helper' en druk op Start helper.": "3. Install MacAIMagic on the helpers, choose 'Helper' there and press Start helper.",
  "3. Installeer WinAIMagic op de helpers, kies daar 'Helper' en druk op Start helper.": "3. Install WinAIMagic on the helpers, choose 'Helper' there and press Start helper.",
  "321B MoE · 4 bit · de meest gebruikte experts staan in VRAM en RAM, de rest komt van de SSD": "321B MoE · 4 bit · the experts used most stay in VRAM and RAM, the rest comes from the SSD",

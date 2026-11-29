@@ -261,6 +261,12 @@ public static class MemoryPlanner
     }
 
     /// <summary>The chosen context, at most what the model was made for, and on a small PC at most what leaves the model its room.</summary>
+    /// <summary>The order in which layers give their experts to RAM. A looped model (Inkling-2-Mini) runs its loop layers several times
+    /// per token, so an expert of theirs in RAM is read that many times: the layers outside the loop go first. Measured on the 5060 Ti
+    /// with 10 layers in RAM: layers 0-9 (four in the loop) 20.0 tok/s, layers 0-5 and 18-21 (none in it) 26.5 tok/s.</summary>
+    public static IEnumerable<int> RamOrder(IReadOnlyList<int> layers, (int Start, int End, int Count)? loop) =>
+        loop is not { } l ? layers : layers.Where(il => il < l.Start || il >= l.End).Concat(layers.Where(il => il >= l.Start && il < l.End));
+
     public static int ContextSize(GGUFIndex index, SystemInfo s, int setting, bool vision, EngineKind engine, bool cluster = false)
     {
         int chosen = index.ContextLength > 0 ? Math.Min(setting, index.ContextLength) : setting;
@@ -390,7 +396,7 @@ public static class MemoryPlanner
             fits = true;
             // the fewest layers with their experts in RAM whose remainder fits on the card
             long budget = (long)limit - (long)dense - (long)overhead;
-            foreach (var il in local)
+            foreach (var il in RamOrder(local, index.Loop))
             {
                 if ((long)onGpu <= budget) break;
                 onGpu -= perLayer.GetValueOrDefault(il);
@@ -431,6 +437,7 @@ public static class MemoryPlanner
             warnings.Add(L($"Dit model past niet helemaal in VRAM en RAM. De experts die het gesprek het meest gebruikt ({cache.Gb()}) blijven in het VRAM; de rest ({(experts - Math.Min(experts, cache)).Gb()}) komt van RAM en SSD als een woord ze nodig heeft."));
         }
 
+        hostLayers.Sort();
         return new MemoryPlan
         {
             Engine = EngineKind.Llama,

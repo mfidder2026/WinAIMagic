@@ -125,6 +125,14 @@ The file stayed in Windows' file cache on this PC, which has plenty of RAM; a re
 
 Without a card it stays at 16 bits. With 4 processor threads, 8 bits read a prompt after 4,000 tokens at 8 instead of 23 tok/s. For Qwen3.6 it saves only 0.3 GB at 32K, because that model has little cache. The tables above were measured with the 16-bit cache.
 
+**Inkling-2-Mini Q4** (18 GB, Apache 2.0, by Thinking Machines) is a MoE of 26B with 8 of its 128 experts active per token. Its layers 6 to 17 form a loop that runs three times per token, so about 5B parameters work per token. It needs the second engine of 1.14.17 or later. Because a loop layer runs three times, the app keeps the loop on the card and puts the experts of the other layers in RAM first: with 10 layers in RAM that writes 26.5 instead of 20.0 tok/s on this PC. Measured with the app's own arguments, 64K context, a 3,600-token prompt:
+
+| Load | Prompt reading | Writing | A one-line change in a long file | VRAM |
+|---|---|---|---|---|
+| 8 s | 565 tok/s | **25.4 tok/s** | **43.4 tok/s** (Write repeated text faster) | 13.4 GB |
+
+It answered Dutch questions correctly (the author of "De avonden", the capital of Australia) and named the colours in a picture. It always thinks a little, also with thinking off: the app then gives it a budget of 64 tokens, because with a budget of 0 it wrote its template's own tokens instead of an answer.
+
 **Send us your numbers.** Laptops are what we cannot measure ourselves. After a measurement under **Compare**, **Share on GitHub** opens [a form](https://github.com/mfidder2026/WinAIMagic/issues/new?template=meting.yml) where you drop the exported file. Nothing is sent until you send it there.
 
 ### Making images
@@ -152,6 +160,7 @@ Beside what it holds of its own, the engine reads the model files from disk; 512
 |---|---|---|
 | Ministral-3-8B Q4 | 5 GB | Apache 2.0 |
 | Ling-3.0-tiny Q4 | 5 GB | MIT |
+| Inkling-2-Mini Q4 (Thinking Machines) | 18 GB | Apache 2.0 |
 | FLUX.2 Klein 4B (images) | 5 GB | Apache 2.0 |
 | Qwen3.6-35B-A3B Q4 | 22 GB | Qwen community licence, shown before download |
 | Qwen3.6-35B-A3B Heretic Q4 (Qwen3.6 without refusals) | 21 GB | Qwen community licence, shown before download |
@@ -163,7 +172,7 @@ Beside what it holds of its own, the engine reads the model files from disk; 512
 | DeepSeek-V4.1-Flash Compact | 277 GB | MIT |
 | DeepSeek-V4.1-Flash Q4 | 459 GB | MIT |
 
-Read the model licences before using a model commercially. Only Ling, Ministral, Qwen3.6 and GLM-5.3-Flash Compact 24 have been run on the test PC so far.
+Read the model licences before using a model commercially. Only Ling, Ministral, Inkling-2-Mini, Qwen3.6 and GLM-5.3-Flash Compact 24 have been run on the test PC so far.
 
 ## Privacy
 

@@ -81,6 +81,24 @@ public sealed class ChatClient(HttpClient? http = null)
     /// back. Set by the app.</summary>
     public Func<string?> ModelFamily { get; set; } = () => null;
     public bool IsQwen => ModelFamily() == "qwen";
+    public bool IsInkling => ModelFamily() == "inkling";
+
+    /// <summary>Thinking off: a budget of 0 tokens stops it before it starts. Inkling-2-Mini cannot take that: with 0 it wrote its
+    /// template's own tokens instead of an answer (measured on the 5060 Ti), and with thinking switched off in the template it still
+    /// thinks. A small budget works: 60 tokens of thinking, then a correct answer.</summary>
+    public const int InklingLeastThinking = 64;
+
+    /// <summary>What a request without thinking sends.</summary>
+    private void NoThinking(JsonObject body)
+    {
+        if (!IsInkling)
+        {
+            body["thinking_budget_tokens"] = 0;
+            return;
+        }
+        body["thinking_budget_tokens"] = InklingLeastThinking;
+        body["reasoning_budget_message"] = "\n\n" + L("Genoeg nagedacht; nu schrijf ik het antwoord.") + "\n";
+    }
     /// <summary>A skill takes at most about a quarter of the context (some 3 characters per token): 26,000 characters at 32K, a whole
     /// 71 KB skill from about 88K.</summary>
     public int SkillLimit => (int)(ContextLimit * 0.8);
@@ -876,8 +894,8 @@ public sealed class ChatClient(HttpClient? http = null)
                 // conversation again after every task (the Mac measured 52,232 tokens, 383 s). Thinking is stopped by the
                 // budget instead, which does not change the prompt.
                 ["chat_template_kwargs"] = TemplateKwargs(IsQwen),
-                ["thinking_budget_tokens"] = 0,
             };
+            NoThinking(body);
             // the same tools as the conversation, so its start stays the same for the engine; it must only write here
             var tools = RunTools();
             if (tools.Count > 0) { body["tools"] = tools; body["tool_choice"] = "none"; }
@@ -1085,8 +1103,8 @@ public sealed class ChatClient(HttpClient? http = null)
                 ["temperature"] = 0.3,
                 ["max_tokens"] = 2000,
                 ["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false },
-                ["thinking_budget_tokens"] = 0,    // GLM's template ignores enable_thinking and always opens with <think>
             };
+            NoThinking(body);    // GLM's template ignores enable_thinking and always opens with <think>
             var summary = await CompleteAsync(body, baseUrl, 1800, ct);
             // on a long transcript a model can carry on with the conversation instead (seen on GLM in a 64K session): once more
             if (summary != null && LooksLikeTranscript(summary)) summary = await CompleteAsync(body, baseUrl, 1800, ct);
@@ -1343,7 +1361,7 @@ public sealed class ChatClient(HttpClient? http = null)
         }
         // without a limit a model can keep doubting on a hard question and never get to its answer
         // off means off: GLM's template ignores enable_thinking and always opens with <think>
-        if (!s.Thinking) body["thinking_budget_tokens"] = 0;
+        if (!s.Thinking) NoThinking(body);
         else if (budget > 0)
         {
             body["thinking_budget_tokens"] = budget;
