@@ -2,6 +2,13 @@
 
 How this version relates to MacAIMagic at commit `7702cf5`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
 
+## Questions for the Mac
+
+Things the owner asked on the PC that only the Mac can answer. The Mac Claude reads them when it takes over WinAIMagic's commits, answers them to the owner and notes the answer in its own commit.
+
+- **Splash as the Mac's engine? (asked 2026-11-29)** [Splash](https://github.com/incoai/splash) is a local inference engine for Apple silicon (M3 or newer, macOS 26.4 or later), C++ and Metal, Apache-2.0. It serves an OpenAI and Anthropic compatible API on localhost, runs GGUF and MLX models (Qwen3.8-27B, Qwen3.6-35B-A3B, Inkling-2-Mini and others), and pairs each model with a trained DFlash2 draft for speculative decoding. Its README claims 175 against 69 tok/s for llama.cpp on Qwen3.6-35B-A3B (M5 Pro), with 97.8-98.1% of next tokens the same as llama.cpp's; none of this was measured by us. It also releases the weights after 10 minutes idle, and keeps a prompt cache on the SSD. The owner asks: can MacAIMagic use Splash as an engine, beside or instead of its own, or learn from it? Look at which of MacAIMagic's models it runs, whether its memory planning fits MacAIMagic's, how it compares measured on the owner's Mac, and what it would cost to ship it (its licence notices, how it is installed). Splash's own note: Inkling-2-Mini still reasons briefly when asked for none, as the PC found (WinAIMagic gives it 64 tokens of thinking instead of 0).
+- **Speculative drafts on the Mac's engine.** The PC's second engine at b12828 reads DFlash, DFlash2 and DSpark drafts (`--spec-type draft-dflash2`, `draft-dspark`, a draft file with `--spec-draft-model`). Inkling-2-Mini's own draft is in unsloth's repository (`dspark-Inkling-2-Mini-Q8_0.gguf`, 0.5 GB). The PC is measuring it; the result follows in a later commit.
+
 ## Swift files and their counterparts
 
 | Swift | Windows | Status |
