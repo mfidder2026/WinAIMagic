@@ -1,0 +1,2 @@
+# the engine patches are applied with patch --binary to sources with LF: a checkout must not turn them into CRLF
+engine/llama-patches/*.patch -text
