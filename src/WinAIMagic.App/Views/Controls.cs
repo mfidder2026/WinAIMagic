@@ -488,6 +488,9 @@ public sealed partial class StatusPill : Grid
     private readonly LoadGauge gauge;
     private string said = "";
 
+    /// <summary>The gauge's tick, five times a second while it is on screen: the fraction (0..1), the seconds still to go, the status.</summary>
+    public event Action<double, int?, EngineStatus>? Ticked { add => gauge.Ticked += value; remove => gauge.Ticked -= value; }
+
     /// <summary>`all` false: only the app's own engine, beside its Start and Stop.</summary>
     public StatusPill(AppState app, bool all = true)
     {

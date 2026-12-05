@@ -231,6 +231,8 @@ public class WorkspaceToolsTests : ChatTest
     private static void Junction(string link, string target)
     {
         using var p = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+        // read before waiting: a full pipe would keep it from ending (the Mac's cb89dbc)
+        p.StandardOutput.ReadToEnd();
         p.WaitForExit();
         Assert.Equal(0, p.ExitCode);
     }
@@ -492,6 +494,8 @@ public class SandboxTests : ChatTest
     private static void Junction(string link, string target)
     {
         using var p = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+        // read before waiting: a full pipe would keep it from ending (the Mac's cb89dbc)
+        p.StandardOutput.ReadToEnd();
         p.WaitForExit();
         Assert.Equal(0, p.ExitCode);
     }

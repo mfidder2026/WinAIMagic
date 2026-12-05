@@ -458,7 +458,11 @@ public sealed class EngineCard
     public EngineCard(AppState app)
     {
         this.app = app;
-        var head = Ui.Row("auto,*,auto", 10, new StatusPill(app, all: false), model, new EngineButton(app));
+        var pill = new StatusPill(app, all: false);
+        // the bar follows the gauge in the pill beside it: Update runs only when the engine says something, and it says little
+        // while it reads 20 GB, so the bar stood still while the gauge went on (the Mac's 453d96f)
+        pill.Ticked += (f, _, _) => bar.Value = f;
+        var head = Ui.Row("auto,*,auto", 10, pill, model, new EngineButton(app));
         buildPack = Ui.Btn(L("Bouw het pack"), () => _ = app.Host.BuildPack(), Glyph.Fixed);
         buildPack.HorizontalAlignment = HorizontalAlignment.Left;
         skip = SettingsDialog.Pick(skipOptions, Settings.Shared.SkipExperts, v => Settings.Shared.SkipExperts = v);
@@ -485,7 +489,6 @@ public sealed class EngineCard
         var state = app.EngineState;
         model.SetIfChanged(host.SelectedModel?.Name ?? "");
         bar.Show(state.Status is EngineStatus.Starting or EngineStatus.Stopping);
-        bar.Value = host.Engine?.LoadProgress ?? 0;
         failed.SetIfChanged(state.Status == EngineStatus.Failed ? state.Message : "");
         failed.Show(failed.Text.Length > 0);
         var reason = state.IsActive ? null : host.WhyNotStartable;

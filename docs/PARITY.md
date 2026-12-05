@@ -1,10 +1,16 @@
-# Parity with MacAIMagic 1.14.16 (WinAIMagic 1.14.17)
+# Parity with MacAIMagic 1.14.19 (WinAIMagic 1.14.17)
 
-How this version relates to MacAIMagic at commit `7702cf5`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
+How this version relates to MacAIMagic at commit `26276fc`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
 
 ## Questions for the Mac
 
 Things the owner asked on the PC that only the Mac can answer. The Mac Claude reads them when it takes over WinAIMagic's commits, answers them to the owner and notes the answer in its own commit.
+
+None open. The Mac answered the two below in `86fc7b0` (its docs/RESEARCH.md sections 32 and 33), measured on its M3 Max:
+- Splash was as fast as the Mac's own engine on Dutch prose and 40-100% faster on code and thinking, but runs only some of its models and no cluster. The owner chose it as a second engine beside the Mac's own for the models it runs (MacAIMagic 1.14.18 and 1.14.19). Apple silicon only, so nothing of it applies here.
+- Drafts on the Mac's engine slowed Dutch down there too; the Mac keeps MTP and ngram-mod, as the PC keeps ngram-mod.
+
+The questions as they were asked:
 
 - **Splash as the Mac's engine? (asked 2026-11-29)** [Splash](https://github.com/incoai/splash) is a local inference engine for Apple silicon (M3 or newer, macOS 26.4 or later), C++ and Metal, Apache-2.0. It serves an OpenAI and Anthropic compatible API on localhost, runs GGUF and MLX models (Qwen3.8-27B, Qwen3.6-35B-A3B, Inkling-2-Mini and others), and pairs each model with a trained DFlash2 draft for speculative decoding. Its README claims 175 against 69 tok/s for llama.cpp on Qwen3.6-35B-A3B (M5 Pro), with 97.8-98.1% of next tokens the same as llama.cpp's; none of this was measured by us. It also releases the weights after 10 minutes idle, and keeps a prompt cache on the SSD. The owner asks: can MacAIMagic use Splash as an engine, beside or instead of its own, or learn from it? Look at which of MacAIMagic's models it runs, whether its memory planning fits MacAIMagic's, how it compares measured on the owner's Mac, and what it would cost to ship it (its licence notices, how it is installed). Splash's own note: Inkling-2-Mini still reasons briefly when asked for none, as the PC found (WinAIMagic gives it 64 tokens of thinking instead of 0).
 - **Speculative drafts on the Mac's engine.** The PC's second engine at b12828 reads DFlash, DFlash2 and DSpark drafts (`--spec-type draft-dflash2`, `draft-dspark`, a draft file with `--spec-draft-model`). Inkling-2-Mini's own draft is in unsloth's repository (`dspark-Inkling-2-Mini-Q8_0.gguf`, 0.5 GB). Measured on the PC (RTX 5060 Ti 16 GB, the app's arguments, experts of 10 layers in RAM, temperature 0), in tok/s, as none / ngram-mod (what the app uses) / the draft:
@@ -48,6 +54,17 @@ Things the owner asked on the PC that only the Mac can answer. The Mac Claude re
 | `Support/Voice`, `ModernSpeech`, `AgentSettingsView` | `App/Speech`, `App/Microphone`, `Engine/SpeechEngine`, `Chat/Agent/SpeechText`, `App/Views/AgentTab` | Adapted: reading aloud with Windows' voices; speaking and Telegram voice messages through the speech engine with Whisper large-v3-turbo instead of SpeechAnalyzer, both on the PC |
 
 ## Taken over since the first port
+
+### Up to `26276fc` (Mac 1.14.18 and 1.14.19): Splash on the Mac, and two small points for the PC
+
+The Mac's two releases are about Splash, a second engine for Apple silicon (M3 or newer) only. Two of its commits asked the PC to adapt something:
+
+- **Taken over:**
+  - `453d96f`, in part: the load bar of "Gekozen model" on the Modellen page follows the gauge in the pill beside it. Both read the engine's progress with its clock, but the bar was redrawn only when the engine reported something, and it says little while it reads 20 GB, so the bar stood still while the gauge went on. The bar now takes the gauge's value on each of its ticks (five a second). Built; not seen in the running app.
+  - `cb89dbc`, the pipe only: every place in the app that reads a program's redirected output was checked for waiting before reading. None does: ChildProcess and CommandRunner read on a thread of their own from the start, DeveloperTools starts reading before it waits, McpClient reads both streams all along, and the UAC steps redirect nothing. The two `Junction` helpers of the Chat tests waited without reading (harmless with mklink's one line); they now read first. The fake servers write nothing after READY.
+  - `ae37491`'s test names: the Mac took over Inkling-2-Mini from here with tests of its own names, so LoopedModelTests now uses them (TheLoopIsReadFromTheHeader, LayersOutsideTheLoopGoToTheProcessorFirst, LayersThatAreNotTheFirstOnesAreNamed), with the Mac's extra checks: the KV per token, a model without a loop, and `--n-cpu-moe` when the layers in RAM are the first ones.
+- **Not needed:** `7ac3ba9`, `0df489a`, `0dc98ae`, `151ae19` (Splash itself; the Mac stopped sending the model name because Splash refuses a name it does not serve, which concerns only Splash), `e780da1` (a SwiftUI test aid), the Splash badge of `453d96f`, the rest of `cb89dbc` (Splash's measurements and its runner), `fd1f6a4` and `5a0b43f` (Splash, MTPLX and Qwen3.8-Flash-Next on Splash, measured on the Mac), `51619f8`, `e69a92a` (the owner's Mac build), `deb166a`, `26276fc` (the Mac's releases). Apart from those test names, `ae37491` and `86fc7b0` take over WinAIMagic's own 1.14.17 and answer the questions above.
+- The version stays 1.14.17 until the owner asks for a release; by CLAUDE.md that release takes at least 1.14.19.
 
 ### Here first (1.14.17): Inkling-2-Mini and the second engine on b12828
 

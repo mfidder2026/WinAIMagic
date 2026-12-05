@@ -676,30 +676,46 @@ public class LoopedModelTests : EngineTest
     private static SystemInfo Pc(int vram, int ram) =>
         SystemInfo.Simulated(vram == 0 ? FakeGpuBackend.Cpu() : FakeGpuBackend.Nvidia(vram), ram, 20);
 
+    /// <summary>The Mac's names for these tests (its InklingTests, taken over from here).</summary>
     [Fact]
-    public void ALoopedModelKeepsItsLoopOnTheCard()
+    public void TheLoopIsReadFromTheHeader()
     {
         Assert.Equal((6, 18, 3), Index.Loop);
-        var plan = MemoryPlanner.Plan(Index, Pc(16, 128), 65_536, false);
-        Assert.True(plan.FitsInMemory);
-        Assert.Equal([0, 1, 2, 3, 4, 5, 18, 19, 20, 21], plan.HostExpertLayers);     // this PC's plan, the measured one
-        var args = new LlamaEngine(port: 9000).Arguments(new EngineStart(Inkling, ["m.gguf"], plan, FakeGpuBackend.Nvidia(16))).ToList();
-        Assert.DoesNotContain("--n-cpu-moe", args);
-        Assert.Equal(@"blk\.(0|1|2|3|4|5|18|19|20|21)\.ffn_(up|down|gate|gate_up)_(ch|)exps=CPU", args[args.IndexOf("--override-tensor") + 1]);
+        Assert.Equal(32_768UL, Index.KvBytesPerToken);
+        Assert.Null(TestModels.IndexOf(ModelCatalog.Shared.Model("ministral-3-8b-q4")!).Loop);
     }
 
     [Fact]
-    public void TheLoopGoesToRamOnlyWhenTheRestIsThere()
+    public void LayersOutsideTheLoopGoToTheProcessorFirst()
     {
+        var layers = Enumerable.Range(0, 24).ToList();
+        Assert.Equal(layers, MemoryPlanner.RamOrder(layers, null).ToList());
+        var order = MemoryPlanner.RamOrder(layers, (6, 18, 3)).ToList();
+        Assert.Equal([0, 1, 2, 3, 4, 5, 18, 19, 20, 21, 22, 23], order.Take(12).ToList());
+        Assert.Equal(layers.ToHashSet(), order.ToHashSet());
+        Assert.Equal([0, 5, 1, 2], MemoryPlanner.RamOrder([0, 1, 2, 5], (1, 3, 3)).ToList());
         // an 8 GB card: all 12 layers outside the loop first, then the loop from its start
         var small = MemoryPlanner.Plan(Index, Pc(8, 32), 65_536, false);
         Assert.True(small.FitsInMemory);
         var outside = new[] { 0, 1, 2, 3, 4, 5, 18, 19, 20, 21, 22, 23 };
         Assert.Subset(small.HostExpertLayers.ToHashSet(), outside.ToHashSet());
         Assert.True(small.HostExpertLayers.Count > outside.Length);
-        // a model without a loop keeps --n-cpu-moe and its first layers
-        Assert.Equal([0, 1, 2], MemoryPlanner.RamOrder([0, 1, 2], null).ToList());
-        Assert.Equal([0, 5, 1, 2], MemoryPlanner.RamOrder([0, 1, 2, 5], (1, 3, 3)).ToList());
+    }
+
+    [Fact]
+    public void LayersThatAreNotTheFirstOnesAreNamed()
+    {
+        var plan = MemoryPlanner.Plan(Index, Pc(16, 128), 65_536, false);
+        Assert.True(plan.FitsInMemory);
+        Assert.Equal([0, 1, 2, 3, 4, 5, 18, 19, 20, 21], plan.HostExpertLayers);     // this PC's plan, the measured one
+        var engine = new LlamaEngine(port: 9000);
+        var named = engine.Arguments(new EngineStart(Inkling, ["m.gguf"], plan, FakeGpuBackend.Nvidia(16))).ToList();
+        Assert.DoesNotContain("--n-cpu-moe", named);
+        Assert.Equal(@"blk\.(0|1|2|3|4|5|18|19|20|21)\.ffn_(up|down|gate|gate_up)_(ch|)exps=CPU", named[named.IndexOf("--override-tensor") + 1]);
+        // the first layers keep --n-cpu-moe
+        var first = engine.Arguments(new EngineStart(Inkling, ["m.gguf"], plan with { HostExpertLayers = [0, 1, 2] }, FakeGpuBackend.Nvidia(16))).ToList();
+        Assert.Equal("3", first[first.IndexOf("--n-cpu-moe") + 1]);
+        Assert.DoesNotContain("--override-tensor", first);
     }
 
     /// <summary>Never "too big" (ThereIsNoThirdLabel): a 16 GB card, an 8 GB card and no card all get a plan.</summary>
