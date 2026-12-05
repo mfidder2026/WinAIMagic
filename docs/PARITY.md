@@ -1,4 +1,4 @@
-# Parity with MacAIMagic 1.14.19 (WinAIMagic 1.14.17)
+# Parity with MacAIMagic 1.14.19 (WinAIMagic 1.14.19)
 
 How this version relates to MacAIMagic at commit `26276fc`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
 
@@ -64,7 +64,7 @@ The Mac's two releases are about Splash, a second engine for Apple silicon (M3 o
   - `cb89dbc`, the pipe only: every place in the app that reads a program's redirected output was checked for waiting before reading. None does: ChildProcess and CommandRunner read on a thread of their own from the start, DeveloperTools starts reading before it waits, McpClient reads both streams all along, and the UAC steps redirect nothing. The two `Junction` helpers of the Chat tests waited without reading (harmless with mklink's one line); they now read first. The fake servers write nothing after READY.
   - `ae37491`'s test names: the Mac took over Inkling-2-Mini from here with tests of its own names, so LoopedModelTests now uses them (TheLoopIsReadFromTheHeader, LayersOutsideTheLoopGoToTheProcessorFirst, LayersThatAreNotTheFirstOnesAreNamed), with the Mac's extra checks: the KV per token, a model without a loop, and `--n-cpu-moe` when the layers in RAM are the first ones.
 - **Not needed:** `7ac3ba9`, `0df489a`, `0dc98ae`, `151ae19` (Splash itself; the Mac stopped sending the model name because Splash refuses a name it does not serve, which concerns only Splash), `e780da1` (a SwiftUI test aid), the Splash badge of `453d96f`, the rest of `cb89dbc` (Splash's measurements and its runner), `fd1f6a4` and `5a0b43f` (Splash, MTPLX and Qwen3.8-Flash-Next on Splash, measured on the Mac), `51619f8`, `e69a92a` (the owner's Mac build), `deb166a`, `26276fc` (the Mac's releases). Apart from those test names, `ae37491` and `86fc7b0` take over WinAIMagic's own 1.14.17 and answer the questions above.
-- The version stays 1.14.17 until the owner asks for a release; by CLAUDE.md that release takes at least 1.14.19.
+- Released as WinAIMagic 1.14.19, the Mac's number (1.14.18 is skipped here). Its NVIDIA pack is 1.14.17's, byte for byte: this PC has no NVIDIA card, and only the second engine's two CUDA programs had been rebuilt here (for their version line), never run on a card. The same sha256 lets an update keep the engines it has.
 
 ### Here first (1.14.17): Inkling-2-Mini and the second engine on b12828
 
