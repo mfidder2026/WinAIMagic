@@ -5,6 +5,7 @@
 # lookup, with the Windows prefetch that was 0003). The Ctrl-Break handler that was 0004 is upstream's own now.
 set -e
 COMMIT=2881150433e320c3167fd54745d37b993863da2c
+BUILD=12828
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEST="$ROOT/engine/llama.cpp"
 [ -f "$DEST/CMakeLists.txt" ] && { echo "already there: $DEST"; exit 0; }
@@ -15,4 +16,7 @@ mv "$TMP/llama.cpp-$COMMIT" "$DEST"
 rm -rf "$TMP"
 cd "$DEST"
 for p in "$ROOT"/engine/llama-patches/*.patch; do patch -p1 --binary < "$p"; done
+# the zip has no git, so the engine's build would report the commit of the WinAIMagic checkout around it: build-llama.bat
+# passes the release number and commit from this file instead
+echo "$BUILD $(echo "$COMMIT" | cut -c1-7)" > "$DEST/BUILD-INFO.txt"
 echo "fetched and patched: $DEST"

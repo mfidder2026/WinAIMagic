@@ -189,6 +189,14 @@ public class SystemCheckTests : EngineTest
     }
 
     [Fact]
+    public void TheEngineVersionWithoutTheUpstreamName()
+    {
+        var text = SystemCheck.VersionText("version: 1.1.0-dev (build 12828, commit 2881150)\r\nbuilt with MSVC 19.44.35230.0 for Windows AMD64\r\n");
+        Assert.Equal(Lang.L("Tweede engine") + " 1.1.0-dev (build 12828, commit 2881150)", text);
+        Assert.DoesNotContain("llama", text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void TheMarkOfTheWebComesOff()
     {
         var dir = Path.Combine(Root, "engine");

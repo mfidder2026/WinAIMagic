@@ -104,17 +104,24 @@ public sealed class SystemCheck
         return new Item("engine", title, L("De engine start niet op deze pc.") + " " + L("Installeer WinAIMagic opnieuw."), CheckState.Failed);
     }
 
-    /// <summary>"llama.cpp &lt;version&gt;" when the engine runs, null when it does not start; `Blocked`: Defender stopped it.</summary>
+    /// <summary>The engine's version when it runs (see <see cref="VersionText"/>), null when it does not start; `Blocked`: Defender stopped it.</summary>
     private static (string? Text, bool Blocked) Version(string bin)
     {
         try
         {
             var r = ChildProcess.RunToEnd(bin, new[] { "--version" }, TimeSpan.FromSeconds(20));
             if (r is not { Status: 0 }) return (null, false);
-            var line = r.Value.Output.Split('\n').FirstOrDefault(l => l.StartsWith("version")) ?? "";
-            return ("llama.cpp " + line.Replace("version: ", "").Trim(), false);
+            return (VersionText(r.Value.Output), false);
         }
         catch (Win32Exception e) { return (null, e.NativeErrorCode is 225 or 226); }
+    }
+
+    /// <summary>"Tweede engine &lt;version&gt;" from the output of `--version`: the release and commit under the app's own name for the
+    /// engine, since the upstream name stays out of the app.</summary>
+    internal static string VersionText(string output)
+    {
+        var line = output.Split('\n').FirstOrDefault(l => l.StartsWith("version")) ?? "";
+        return L("Tweede engine") + " " + line.Replace("version: ", "").Trim();
     }
 
     private static bool PythonStarts()
