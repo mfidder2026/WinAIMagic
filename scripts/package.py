@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lays out dist\\app (the published app with its engine folder) and builds the release files.
 
-    python scripts/package.py [--skip-publish] [--skip-setup] [--portable]
+    python scripts/package.py [--skip-publish] [--skip-setup] [--portable] [--reuse-nvidia <published NVIDIA zip>]
 
 Layout: dist\\app\\WinAIMagic.exe, dist\\app\\engine\\{tiered\\(serve, tools, bin), python\\, cuda\\, vulkan\\, cpu\\}.
 Everything the user needs comes along: no Python, Visual Studio or CUDA Toolkit on the target PC (brief §2.5).
@@ -192,6 +192,36 @@ def nvidia_pack():
     return pack
 
 
+def reused_pack(given):
+    """An NVIDIA zip that is already published, byte for byte, instead of a new one (--reuse-nvidia).
+
+    A zip built again always gets a new sha256 (file dates, a rebuilt engine), and the app then downloads it again on
+    every NVIDIA PC. With the same sha256 an update keeps the engines already there. dist\\app\\engine gets that zip's
+    engines, so it holds what an NVIDIA PC runs. Use it when the CUDA engines did not really change: compare the two
+    zips per file by CRC first."""
+    v = version()
+    pack = DIST / f"WinAIMagic-NVIDIA-{v}.zip"
+    print(">", pack.name, "from", given, flush=True)
+    if Path(given).resolve() != pack.resolve():
+        shutil.copy2(given, pack)
+    for folder in NVIDIA_FOLDERS:
+        shutil.rmtree(ENGINE / folder, ignore_errors=True)
+    with zipfile.ZipFile(pack) as z:
+        z.extractall(ENGINE)
+    manifest = {"version": v, "url": f"https://github.com/{REPO}/releases/download/v{v}/{pack.name}",
+                "size": pack.stat().st_size, "sha256": sha256(pack)}
+    (ENGINE / "nvidia-pack.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    print(f"  {pack.name}: {pack.stat().st_size / 1e6:.0f} MB, sha256 {manifest['sha256']} (reused)")
+    return pack
+
+
+def write_sums(files):
+    """<file>.sha256 beside each release file, as the release carries them: "<hash>  <name>"."""
+    for f in files:
+        if f.exists():
+            (f.parent / (f.name + ".sha256")).write_bytes(f"{sha256(f)}  {f.name}\n".encode())
+
+
 def setup():
     run([ISCC, f"/DSource={APP}", f"/DOut={DIST}", ROOT / "installer/WinAIMagic.iss"])
     v = version()
@@ -250,6 +280,7 @@ if __name__ == "__main__":
     ap.add_argument("--skip-publish", action="store_true")
     ap.add_argument("--skip-setup", action="store_true")
     ap.add_argument("--portable", "--zip", dest="zip", action="store_true", help="also build WinAIMagic Portable as a zip")
+    ap.add_argument("--reuse-nvidia", metavar="ZIP", help="publish this NVIDIA zip again, byte for byte, instead of building one")
     a = ap.parse_args()
     APP.mkdir(parents=True, exist_ok=True)
     if not a.skip_publish:
@@ -258,11 +289,13 @@ if __name__ == "__main__":
     llama()
     python()
     notices()
+    pack = reused_pack(a.reuse_nvidia) if a.reuse_nvidia else nvidia_pack()
     if scan():
         print("the upstream name is still in the package: see above")
-    pack = nvidia_pack()
     if not a.skip_setup:
         setup()
     if a.zip:
         portable(pack)
+    v = version()
+    write_sums([pack, DIST / f"WinAIMagic-Setup-{v}.exe", DIST / f"WinAIMagic-Portable-{v}.zip"])
     print("done:", DIST)

@@ -12,3 +12,4 @@ obj/
 dist/
 engine/image-engine/
 engine/speech-engine/
+__pycache__/
