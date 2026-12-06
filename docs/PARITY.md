@@ -1,4 +1,4 @@
-# Parity with MacAIMagic 1.14.19 (WinAIMagic 1.14.20)
+# Parity with MacAIMagic 1.14.19 (WinAIMagic 1.14.21)
 
 How this version relates to MacAIMagic at commit `26276fc`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
 
@@ -55,7 +55,7 @@ The questions as they were asked:
 
 ## Taken over since the first port
 
-### Here first (after 1.14.20): no MTP on the processor alone
+### Here first (1.14.21): no MTP on the processor alone
 
 On the owner's request, measured on this PC (Ryzen 9 4900H, 8 threads, no card) with Qwen4-35B-A3B Q4 and the app's arguments, thinking off, two runs of 300-400 tokens each, in tok/s for ngram-mod alone / MTP with ngram-mod: Dutch prose 9.3 / 7.6 (34% of the drafts accepted), English prose 9.8 / 8.9, new code 9.3 / 10.8, changing a file 19.9 / 19.6. `LlamaEngine.Arguments` now gives MTP only to a plan with layers on a card that fits in VRAM + RAM; on the processor alone ngram-mod runs alone. That also closes a gap: without a card a model larger than RAM has no expert cache, so the old test (`ExpertCache == 0`) gave it MTP while it streamed from the SSD. Test: NoMtpOnTheProcessorAlone. Not needed on the Mac, which always computes on its GPU. Qwen4 is the only model with MTP that runs on the second engine on an ordinary PC without a card; Qwen3.8 would need about 96 GB of RAM, and GLM runs on the main engine, which needs an NVIDIA card.
 
