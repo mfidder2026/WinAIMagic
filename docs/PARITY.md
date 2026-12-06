@@ -1,4 +1,4 @@
-# Parity with MacAIMagic 1.14.19 (WinAIMagic 1.14.19)
+# Parity with MacAIMagic 1.14.19 (WinAIMagic 1.14.20)
 
 How this version relates to MacAIMagic at commit `26276fc`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
 
@@ -55,7 +55,7 @@ The questions as they were asked:
 
 ## Taken over since the first port
 
-### Here first (after 1.14.19): Qwen4-35B-A3B
+### Here first (1.14.20): Qwen4-35B-A3B
 
 No new Mac commits after `26276fc`. On the owner's request ("Qwen4 is uit, voeg deze toe als model, ook in de mac versie"), this adds a model the Mac has not got yet:
 
@@ -64,6 +64,7 @@ No new Mac commits after `26276fc`. On the owner's request ("Qwen4 is uit, voeg 
 - **Qwen4's template has other thinking efforts**: xhigh, high, low and off only, and it stops on any other effort ("Unexpected reasoning effort") and on an effort beside `enable_thinking=false` ("Conflicting thinking settings"). Measured on its engine: the app's old values (medium; any effort with thinking off) gave a template error (500), the new ones work. `ChatClient.IsQwen4` (family qwen, name starting with Qwen4) and `TemplateKwargs(qwen, qwen4)`: Laag low, Gemiddeld and Hoog high (its own default), Maximaal xhigh, thinking off `off`. Qwen3.6 and Qwen3.8 get what they got. Test: Qwen4GetsOnlyTheEffortsItsTemplateKnows.
 - **Plans computed** (Qwen4Tests, never "too big"): a 16 GB card with 32 GB of RAM holds 8.6 GB of its experts and fits; an 8 GB card with 32 GB fits with all experts in RAM; 8 GB with 16 GB, and no card with 16 GB, stream from the SSD; no card with 32 GB fits (8K of context in the computed plan). KV stays at 36,000 bytes per token for `qwen4exp` (Qwen3.8's figure): Qwen4 measured 25,600 here (400 MiB at 16K in 16 bits: 10 full-attention layers and their indexer keys) plus 63 MiB of fixed recurrent state, so the plans are on the safe side.
 - **Measured on this PC** (Ryzen 9 4900H, no NVIDIA card, 31 GB RAM; the app chose the processor and 32K context, without vision for lack of room): load 28 s; the app's chat answered "Wat is de hoofdstad van Australië?" with Canberra after thinking, 9.9 tok/s, prompt 29 tok/s. On its engine: English correct, a tool call parsed and its result used, and with the vision file the text and shape of the test picture right. Writing a Dutch text of 250 tokens: 10.0 tok/s without MTP, 8.4 with (36% of the drafts accepted). Not measured: a card, the NVIDIA engines, Vulkan.
+- Built as WinAIMagic 1.14.20 with a new NVIDIA pack (sha256 `07fee7e6…`). Compared per file by CRC with 1.14.19's (which is 1.14.17's): only the second engine's `llama-server.exe` and `ggml-rpc-server.exe` differ; the main, image and speech engines and cuBLAS are identical. This PC has no NVIDIA card, so the new CUDA programs have not run on one. Its `llama-server.exe` started here, found no CUDA device and ran Qwen4 on the processor: every effort the app sends was accepted and medium refused, English was right, and a tool call and its result worked. The Vulkan build saw the AMD chip (Radeon, shared memory) but ran out of its memory with Qwen4 loaded, even with no layers on the chip, so it did not run here.
 - For the Mac: copy `engine/llama-patches/0003-qwen4.patch` into its `patches/` (the same b12828), add the catalog and vision entries as they are here (same files and hashes), and give Qwen4 the template efforts above. Measure its own numbers; none of the above is the Mac's.
 
 ### Up to `26276fc` (Mac 1.14.18 and 1.14.19): Splash on the Mac, and two small points for the PC
