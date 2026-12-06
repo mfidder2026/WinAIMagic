@@ -133,6 +133,14 @@ Without a card it stays at 16 bits. With 4 processor threads, 8 bits read a prom
 
 It answered Dutch questions correctly (the author of "De avonden", the capital of Australia) and named the colours in a picture. It always thinks a little, also with thinking off: the app then gives it a budget of 64 tokens, because with a budget of 0 it wrote its template's own tokens instead of an answer.
 
+**Qwen4-35B-A3B Q4** (36 GB download, 25 GB in memory, Apache 2.0, by Qwen) is a MoE of 35B with 3B active per token, with vision and an MTP layer of its own. 11.5 GB of the download are per-layer embeddings that stay on the SSD: the engine reads the few rows a token needs. It needs the second engine with patch 0003 (after 1.14.19). It has not been run on a graphics card yet, so it is not recommended. Measured on the development PC without an NVIDIA card (Ryzen 9 4900H, 8 threads, 31 GB RAM), where the app runs it on the processor with 32K context (load and prompts in the app and on its engine; writing with the app's arguments, a Dutch text of 250 tokens):
+
+| Load | Prompt reading | Writing | Writing with MTP | Cache per token |
+|---|---|---|---|---|
+| 28 s | 25-37 tok/s | **10.0 tok/s** | 8.4 tok/s | 25,600 bytes (16 bits) |
+
+It answered Dutch and English questions correctly, called a tool and used its answer, and read the text and the shape in a picture. On this processor MTP made Dutch prose slower (36% of the drafts accepted); on a card that has not been measured.
+
 **Send us your numbers.** Laptops are what we cannot measure ourselves. After a measurement under **Compare**, **Share on GitHub** opens [a form](https://github.com/mfidder2026/WinAIMagic/issues/new?template=meting.yml) where you drop the exported file. Nothing is sent until you send it there.
 
 ### Making images
@@ -164,6 +172,7 @@ Beside what it holds of its own, the engine reads the model files from disk; 512
 | FLUX.2 Klein 4B (images) | 5 GB | Apache 2.0 |
 | Qwen3.6-35B-A3B Q4 | 22 GB | Qwen community licence, shown before download |
 | Qwen3.6-35B-A3B Heretic Q4 (Qwen3.6 without refusals) | 21 GB | Qwen community licence, shown before download |
+| Qwen4-35B-A3B Q4 | 36 GB (25 GB in memory) | Apache 2.0 |
 | GLM-5.3-Flash Compact 24 | 95 GB | MIT |
 | MiniMax-M3.1-Flash Compact | 93 GB | MiniMax community licence, shown before download |
 | GLM-5.3-Flash Compact | 109 GB | MIT |
@@ -172,7 +181,7 @@ Beside what it holds of its own, the engine reads the model files from disk; 512
 | DeepSeek-V4.1-Flash Compact | 277 GB | MIT |
 | DeepSeek-V4.1-Flash Q4 | 459 GB | MIT |
 
-Read the model licences before using a model commercially. Only Ling, Ministral, Inkling-2-Mini, Qwen3.6 and GLM-5.3-Flash Compact 24 have been run on the test PC so far.
+Read the model licences before using a model commercially. Only Ling, Ministral, Inkling-2-Mini, Qwen3.6 and GLM-5.3-Flash Compact 24 have been run on the test PC so far, and Qwen4-35B-A3B on the processor of a PC without an NVIDIA card.
 
 ## Privacy
 

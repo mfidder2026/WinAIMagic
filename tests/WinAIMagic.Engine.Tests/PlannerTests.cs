@@ -247,7 +247,9 @@ public class ThreeTierTests : EngineTest
         Assert.Equal(MemoryPlanner.Fit.Fits, MemoryPlanner.FitFor(byId["qwen3.6-35b-a3b-heretic-q4"], small));
         // Inkling-2-Mini (18 GB) fits in 8 GB of VRAM and 32 GB of RAM
         Assert.Equal(MemoryPlanner.Fit.Fits, MemoryPlanner.FitFor(byId["inkling-2-mini-q4"], small));
-        foreach (var m in ModelCatalog.Shared.Models.Where(m => m.Id is not ("qwen3.6-35b-a3b-q4" or "qwen3.6-35b-a3b-heretic-q4" or "ministral-3-8b-q4" or "ling-3.0-tiny-q4" or "inkling-2-mini-q4")))
+        // Qwen4-35B-A3B (24.7 GB) too: its 11.5 GB of per-layer embeddings stay on the SSD
+        Assert.Equal(MemoryPlanner.Fit.Fits, MemoryPlanner.FitFor(byId["qwen4-35b-a3b-q4"], small));
+        foreach (var m in ModelCatalog.Shared.Models.Where(m => m.Id is not ("qwen3.6-35b-a3b-q4" or "qwen3.6-35b-a3b-heretic-q4" or "ministral-3-8b-q4" or "ling-3.0-tiny-q4" or "inkling-2-mini-q4" or "qwen4-35b-a3b-q4")))
             Assert.Equal(MemoryPlanner.Fit.Streams, MemoryPlanner.FitFor(m, small));
         Assert.Equal(MemoryPlanner.Fit.Fits, MemoryPlanner.FitFor(byId["deepseek-v4.1-flash-compact"], big));
         Assert.Equal(MemoryPlanner.Fit.Streams, MemoryPlanner.FitFor(byId["deepseek-v4.1-flash-q4"], big));
@@ -729,5 +731,56 @@ public class LoopedModelTests : EngineTest
             Assert.True(plan.ContextSize >= 16_384, $"{vram}/{ram}");
             Assert.Equal(ram >= 32 ? PlanLabel.FitsInVramRam : PlanLabel.StreamsFromSsd, plan.Label);
         }
+    }
+}
+
+/// <summary>Qwen4-35B-A3B Q4: 24.7 GB of weights in memory and 11.5 GB of per-layer embeddings, which stay on the SSD like Engram.
+/// Never "too big" (ThereIsNoThirdLabel): computed plans for a 16 GB card, an 8 GB card and no card.</summary>
+public class Qwen4Tests : EngineTest
+{
+    private static readonly ModelInfo Qwen4 = ModelCatalog.Shared.Model("qwen4-35b-a3b-q4")!;
+    private static readonly GGUFIndex Index = TestModels.IndexOf(Qwen4);
+
+    private static SystemInfo Pc(int vram, int ram) =>
+        SystemInfo.Simulated(vram == 0 ? FakeGpuBackend.Cpu() : FakeGpuBackend.Nvidia(vram), ram, 20);
+
+    [Fact]
+    public void EveryPcGetsAPlanForQwen4()
+    {
+        foreach (var (vram, ram, fits) in new[] { (16, 32, true), (8, 32, true), (8, 16, false), (0, 32, true), (0, 16, false) })
+        {
+            var s = Pc(vram, ram);
+            var plan = MemoryPlanner.Plan(Index, s, MemoryPlanner.ContextSize(Index, s, 65_536, false, EngineKind.Llama), false);
+            Assert.True(plan.ContextSize >= 8_192, $"{vram}/{ram}");
+            Assert.Equal(fits ? PlanLabel.FitsInVramRam : PlanLabel.StreamsFromSsd, plan.Label);
+            Assert.Equal(fits ? MemoryPlanner.Fit.Fits : MemoryPlanner.Fit.Streams, MemoryPlanner.FitFor(Qwen4, s));
+            // the per-layer embeddings are never in memory, on any PC
+            Assert.True(plan.Engram > 11_000_000_000, $"{vram}/{ram}");
+        }
+        // a 16 GB card holds a third of the experts; on an 8 GB card they all go to RAM, the card keeps the rest and the context
+        Assert.True(MemoryPlanner.Plan(Index, Pc(16, 32), 65_536, false).GpuExperts > 8_000_000_000);
+        Assert.Equal(0UL, MemoryPlanner.Plan(Index, Pc(8, 32), 65_536, false).GpuExperts);
+    }
+
+    /// <summary>Not recommended until it is measured on a card: Recommended keeps choosing what it chose.</summary>
+    [Fact]
+    public void Qwen4IsNotRecommendedYet()
+    {
+        Assert.False(Qwen4.Recommend);
+        foreach (var (vram, ram) in new[] { (16, 128), (16, 32), (8, 32), (0, 32) })
+            Assert.NotEqual(Qwen4.Id, MemoryPlanner.Recommended(ModelCatalog.Shared.Models, Pc(vram, ram))?.Id);
+    }
+
+    /// <summary>Its MTP layer is in the model file (mtp "builtin"): drafting needs no second file.</summary>
+    [Fact]
+    public void ItsOwnMtpLayerDrafts()
+    {
+        WinAIMagic.Core.Support.Settings.Shared.Mtp = true;
+        var plan = MemoryPlanner.Plan(Index, Pc(16, 64), 65_536, false);
+        Assert.Equal(0UL, plan.ExpertCache);
+        var args = new LlamaEngine(port: 9000).Arguments(new EngineStart(Qwen4, ["a"], plan, FakeGpuBackend.Nvidia(16))).ToList();
+        Assert.StartsWith("draft-mtp", args[args.IndexOf("--spec-type") + 1]);
+        Assert.DoesNotContain("--model-draft", args);
+        Assert.Equal("qwen4", Qwen4.Vision);
     }
 }

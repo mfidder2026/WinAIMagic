@@ -379,6 +379,32 @@
       "license": "qwen-community"
     },
     {
+      "id": "qwen4-35b-a3b-q4",
+      "name": "Qwen4-35B-A3B Q4",
+      "family": "qwen",
+      "summary": "35B MoE · 3B actief · 4 bit · 25 GB in het geheugen · nieuw, kijkt ook naar afbeeldingen",
+      "vision": "qwen4",
+      "files": [
+        {
+          "local": "qwen4-35b-a3b-q4-00001-of-00002.gguf",
+          "size": 24719106144,
+          "sha256": "c70ce391c1a6bb464837e52c5c5648292cb48b7ab38fb01b2238ed0676b97cb8",
+          "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/85a51187d937d87d799be9a10fa30732ee31432c/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
+        },
+        {
+          "local": "qwen4-35b-a3b-q4-00002-of-00002.gguf",
+          "size": 11520258240,
+          "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
+          "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/85a51187d937d87d799be9a10fa30732ee31432c/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"
+        }
+      ],
+      "mtp": "builtin",
+      "memory": 24708099584,
+      "dense": 2763501056,
+      "engine": "llama",
+      "recommend": false
+    },
+    {
       "id": "qwen3.6-35b-a3b-q4",
       "name": "Qwen3.6-35B-A3B Q4",
       "family": "qwen",
@@ -593,6 +619,13 @@
       "size": 904004000,
       "sha256": "1f7b7f0b984cf065c604360c29c8098362ed61b290db0ff12c6f360bb1a8a980",
       "url": "https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF/resolve/d96201194f103c906994f283f504209dc8d2a10c/mmproj-F16.gguf"
+    },
+    {
+      "id": "qwen4",
+      "local": "qwen4-vision.gguf",
+      "size": 899283200,
+      "sha256": "3805de49141d2695d7d399ec67766b9f9d9b5f7b00050c1f3e78b3793be77ac6",
+      "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/85a51187d937d87d799be9a10fa30732ee31432c/mmproj-F16.gguf"
     },
     {
       "id": "qwen3.6",

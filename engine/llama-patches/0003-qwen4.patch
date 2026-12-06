@@ -1,0 +1,125 @@
+Qwen4 (Qwen4-35B-A3B) for the second engine: the engine part of upstream 74e7f4465 ("model: qwen4", #33626,
+2026-12-03), which b12828 does not have. Qwen4 is the architecture of Qwen3.8-Flash-Next (qwen4exp), with:
+- the pre-tokenizer "qwen4": Qwen3.5's, with ignore_merges (without it the engine stops: unknown pre-tokenizer type);
+- the compact "<think></think>" of its chat template and its "<|im_start|>tool" role, for reasoning and tool calls;
+- 40 layers named 35B-A3B, and plain FFN layers for a dense Qwen4.
+Drop this patch when the engine moves to a release that has the upstream commit.
+
+--- a/common/parsers/qwen3-coder.cpp
++++ b/common/parsers/qwen3-coder.cpp
+@@ -20,12 +20,30 @@
+ 
+     auto is_qwen3_coder  = !supports_reasoning;
+ 
++    // Compact reasoning: "<think>" + reasoning + "</think>" + content with no separators (Qwen4), unlike the
++    // "<think>\n...\n</think>\n\n" of Qwen3.5. The template shows it when thinking is turned off.
++    bool compact_think = false;
++    if (supports_reasoning) {
++        autoparser::generation_params probe;
++        probe.messages              = json::array({ { { "role", "user" }, { "content", "x" } } });
++        probe.add_generation_prompt = true;
++        probe.enable_thinking       = false;
++        try {
++            compact_think = string_ends_with(common_chat_template_generation_prompt(tmpl, probe), "<think></think>");
++        } catch (const std::exception &) {
++            // a template that cannot render without thinking keeps the default layout
++        }
++    }
++
+     if (supports_reasoning) {
+         data.thinking_start_tag = "<think>";
+         // Support both </think> and <tool_call> as reasoning end sequences.
+         // The newline variant comes first so it is included in the forced message
+         // <function= is omitted, as it is a workaround for Qwen3-Coder which is not a thinking model
+         data.thinking_end_tags = { "\n</think>", "</think>", "<tool_call>" };
++        if (compact_think) {
++            data.thinking_end_tags = { "</think>", "<tool_call>" };
++        }
+         data.preserved_tokens.insert(data.preserved_tokens.end(), { "<think>", "</think>" });
+     }
+ 
+@@ -33,6 +51,7 @@
+         { COMMON_CHAT_ROLE_ASSISTANT, "<|im_start|>assistant"             },
+         { COMMON_CHAT_ROLE_TOOL,      "<|im_start|>user\n<tool_response>" }, // Qwen3-Coder, Qwen3.5, Nemotron Nano 3
+         { COMMON_CHAT_ROLE_TOOL,      "<|im_start|>tool_response"         }, // StepFun-3.5-Flash
++        { COMMON_CHAT_ROLE_TOOL,      "<|im_start|>tool\n"                }, // Qwen4
+         { COMMON_CHAT_ROLE_USER,      "<|im_start|>user"                  },
+         { COMMON_CHAT_ROLE_SYSTEM,    "<|im_start|>system"                },
+     };
+@@ -47,9 +66,9 @@
+ 
+         data.generation_prompt = GEN_PREFIX;
+         if (supports_reasoning) {
+-            data.generation_prompt += "<think>\n" + msg.reasoning_content;
++            data.generation_prompt += (compact_think ? "<think>" : "<think>\n") + msg.reasoning_content;
+             if (inputs.continue_final_message == COMMON_CHAT_CONTINUATION_CONTENT) {
+-                data.generation_prompt += "\n</think>\n\n";
++                data.generation_prompt += compact_think ? "</think>" : "\n</think>\n\n";
+             }
+         }
+         if (inputs.continue_final_message == COMMON_CHAT_CONTINUATION_CONTENT) {
+--- a/src/llama-vocab.cpp
++++ b/src/llama-vocab.cpp
+@@ -2583,6 +2583,11 @@
+                 pre_type = LLAMA_VOCAB_PRE_TYPE_QWEN35;
+                 clean_spaces = false;
+             } else if (
++                    tokenizer_pre == "qwen4") {
++                pre_type = LLAMA_VOCAB_PRE_TYPE_QWEN35;
++                ignore_merges = true;
++                clean_spaces = false;
++            } else if (
+                 tokenizer_pre == "stablelm2") {
+                 pre_type = LLAMA_VOCAB_PRE_TYPE_STABLELM2;
+             } else if (
+--- a/src/models/qwen4exp.cpp
++++ b/src/models/qwen4exp.cpp
+@@ -166,6 +166,7 @@
+     }
+ 
+     switch (hparams.n_layer()) {
++        case 40: type = LLM_TYPE_35B_A3B; break;
+         case 48: type = LLM_TYPE_A3B; break;
+         default: type = LLM_TYPE_UNKNOWN;
+     }
+@@ -225,7 +226,7 @@
+     auto load_block = [&](int il, int flags) {
+         auto & layer = layers[il];
+ 
+-        const int64_t n_ff_exp   = hparams.n_ff_exp() ? hparams.n_ff_exp() : n_ff / n_expert_used;
++        const int64_t n_ff_exp   = hparams.n_ff_exp() ? hparams.n_ff_exp() : n_ff / std::max<int64_t>(n_expert_used, 1);
+         const int64_t n_ff_shexp = hparams.n_ff_shexp ? hparams.n_ff_shexp : n_ff;
+ 
+         const int64_t head_k_dim = hparams.ssm_d_state;
+@@ -297,6 +298,13 @@
+             layer.ple_conv1d     = create_tensor(tn(LLM_TENSOR_PLE_CONV1D,     "weight", il), { hparams.ple_conv_kernel, hc_dim }, flags);
+         }
+ 
++        if (n_expert == 0) {
++            layer.ffn_gate = create_tensor(tn(LLM_TENSOR_FFN_GATE, "weight", il), { n_embd, hparams.n_ff(il) }, flags);
++            layer.ffn_up   = create_tensor(tn(LLM_TENSOR_FFN_UP,   "weight", il), { n_embd, hparams.n_ff(il) }, flags);
++            layer.ffn_down = create_tensor(tn(LLM_TENSOR_FFN_DOWN, "weight", il), { hparams.n_ff(il), n_embd }, flags);
++            return;
++        }
++
+         layer.ffn_gate_inp  = create_tensor(tn(LLM_TENSOR_FFN_GATE_INP,  "weight", il), { n_embd, n_expert }, flags);
+         layer.ffn_down_exps = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS, "weight", il), { n_ff_exp, n_embd, n_expert }, flags);
+         create_tensor_gate_up_exps(layer, il, n_embd, n_ff_exp, n_expert, flags);
+@@ -1217,7 +1225,16 @@
+ }
+ 
+ ggml_tensor * llama_model_qwen4exp::graph::build_layer_ffn(ggml_tensor * cur, const int il) {
+-    GGML_ASSERT(model.layers[il].ffn_gate_inp != nullptr);
++    if (model.layers[il].ffn_gate_inp == nullptr) {
++        cur = build_ffn(cur,
++            model.layers[il].ffn_up,   NULL,
++            model.layers[il].ffn_gate, NULL,
++            model.layers[il].ffn_down, NULL,
++            NULL,
++            LLM_FFN_SILU, LLM_FFN_PAR, il);
++        cb(cur, "ffn_out", il);
++        return cur;
++    }
+ 
+     ggml_tensor * moe_out =
+         build_moe_ffn(cur,

@@ -53,6 +53,35 @@ public class QwenRequestTests : ChatTest
         Assert.Null(ChatClient.TemplateKwargs()["preserve_thinking"]);
     }
 
+    /// <summary>Qwen4's template knows xhigh, high, low and off only, and stops on "medium" and on an effort beside
+    /// enable_thinking=false ("Conflicting thinking settings"). Qwen3.6 and Qwen3.8 keep what they got.</summary>
+    [Fact]
+    public void Qwen4GetsOnlyTheEffortsItsTemplateKnows()
+    {
+        var qwen4 = new ChatClient { ModelFamily = () => "qwen", ModelName = "Qwen4-35B-A3B Q4" };
+        Assert.True(qwen4.IsQwen4);
+        Assert.False(new ChatClient { ModelFamily = () => "qwen", ModelName = "Qwen3.8-Flash-Next Q4" }.IsQwen4);
+        Assert.False(new ChatClient { ModelFamily = () => "glm", ModelName = "Qwen4-achtig" }.IsQwen4);
+        string Sent(bool thinking, string effort)
+        {
+            Settings.Shared.Thinking = thinking;
+            Settings.Shared.ReasoningEffort = effort;
+            var kwargs = qwen4.StreamBody(History(), null)["chat_template_kwargs"]!;
+            Assert.Equal(thinking, kwargs["enable_thinking"]!.GetValue<bool>());
+            Assert.False(kwargs["preserve_thinking"]!.GetValue<bool>());
+            return kwargs["reasoning_effort"]!.GetValue<string>();
+        }
+        Assert.Equal("low", Sent(true, "low"));
+        Assert.Equal("high", Sent(true, "medium"));
+        Assert.Equal("high", Sent(true, "high"));
+        Assert.Equal("xhigh", Sent(true, "max"));
+        Assert.All(new[] { "low", "medium", "high", "max" }, e => Assert.Equal("off", Sent(false, e)));
+        // Qwen3.6 and Qwen3.8 as before
+        Settings.Shared.Thinking = true;
+        Settings.Shared.ReasoningEffort = "medium";
+        Assert.Equal("medium", ChatClient.TemplateKwargs(qwen: true)["reasoning_effort"]!.GetValue<string>());
+    }
+
     /// <summary>Qwen's card: with thinking top_p 0.95, without 0.8; top_k 20 and min_p 0 either way. Other models keep top_p 1.</summary>
     [Fact]
     public void QwenGetsItsOwnSampling()

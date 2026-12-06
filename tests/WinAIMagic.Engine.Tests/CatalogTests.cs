@@ -123,7 +123,7 @@ public class CatalogTests : EngineTest
     [Fact]
     public void CatalogLoads()
     {
-        Assert.Equal(12, C.Models.Count);
+        Assert.Equal(13, C.Models.Count);
         foreach (var m in C.Models)
         {
             Assert.NotEmpty(m.Files);
@@ -157,7 +157,7 @@ public class CatalogTests : EngineTest
     {
         foreach (var m in C.Models)
         {
-            Assert.True(new[] { "DeepSeek-V4.1-Flash", "GLM-5.3-Flash", "MiniMax-M3.1-Flash", "Qwen3.8-Flash-Next", "Qwen3.6-35B-A3B", "Ministral-3-8B", "Ling-3.0-tiny", "Inkling-2-Mini" }.Any(m.Name.StartsWith), m.Name);
+            Assert.True(new[] { "DeepSeek-V4.1-Flash", "GLM-5.3-Flash", "MiniMax-M3.1-Flash", "Qwen4-35B-A3B", "Qwen3.8-Flash-Next", "Qwen3.6-35B-A3B", "Ministral-3-8B", "Ling-3.0-tiny", "Inkling-2-Mini" }.Any(m.Name.StartsWith), m.Name);
             Assert.All(m.Files, f => Assert.StartsWith(m.Id, f.Local));
         }
     }

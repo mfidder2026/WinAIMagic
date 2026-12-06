@@ -2,7 +2,8 @@
 # Fetches llama.cpp for the second engine and applies engine/llama-patches. The commit is release b12828 (2026-11-28): v1.1.0 brought
 # Inkling 2 Mini (its looped layers), b12828 its later fixes; the Mac pinned ddf48f8 until then. The patches were rebased onto it: 0001 (DeepSeek's
 # split Engram) and 0002 (expert streaming: the Mac's rebase on 2cbe0ec, its guessed read-ahead kept on top of upstream's new
-# lookup, with the Windows prefetch that was 0003). The Ctrl-Break handler that was 0004 is upstream's own now.
+# lookup, with the Windows prefetch that was 0003). The Ctrl-Break handler that was 0004 is upstream's own now. 0003 is now Qwen4
+# (Qwen4-35B-A3B): the engine part of upstream 74e7f4465, which b12828 does not have; drop it when the engine moves past that commit.
 set -e
 COMMIT=2881150433e320c3167fd54745d37b993863da2c
 BUILD=12828

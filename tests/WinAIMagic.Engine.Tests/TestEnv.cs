@@ -153,6 +153,8 @@ public static class TestModels
             "mistral" => Index("mistral3", 34, dense, 0, contextLength: 262144),
             "ling" => Index("bailingmoe3", 24, dense, (memory - dense) / 23, firstExpertLayer: 1, contextLength: 131072),
             "inkling" => Looped(Index("inkling2_loop", 24, dense, (memory - dense) / 24, contextLength: 1 << 20), 6, 18, 3),
+            // Qwen4: 40 layers and its MTP layer, all with experts; its per-layer embeddings (11.5 GB) stay on the SSD like Engram
+            "qwen" when m.Id.StartsWith("qwen4") => Index("qwen4exp", 41, dense, (memory - dense) / 41, engram: m.TotalSize - memory, contextLength: 1 << 20),
             _ => Index(m.Id.StartsWith("qwen3.8") ? "qwen4exp" : "qwen35moe", 40, dense, (memory - dense) / 40, contextLength: 262144),
         };
     }

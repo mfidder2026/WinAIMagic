@@ -81,6 +81,8 @@ public sealed class ChatClient(HttpClient? http = null)
     /// back. Set by the app.</summary>
     public Func<string?> ModelFamily { get; set; } = () => null;
     public bool IsQwen => ModelFamily() == "qwen";
+    /// <summary>Qwen4 and later: a template of its own, with other thinking efforts than Qwen3.6 and Qwen3.8 (see TemplateKwargs).</summary>
+    public bool IsQwen4 => IsQwen && ModelName.StartsWith("Qwen4", StringComparison.OrdinalIgnoreCase);
     public bool IsInkling => ModelFamily() == "inkling";
 
     /// <summary>Thinking off: a budget of 0 tokens stops it before it starts. Inkling-2-Mini cannot take that: with 0 it wrote its
@@ -893,7 +895,7 @@ public sealed class ChatClient(HttpClient? http = null)
                 // "Reasoning Effort" from the start of the system prompt and the old thoughts, so the engine read the whole
                 // conversation again after every task (the Mac measured 52,232 tokens, 383 s). Thinking is stopped by the
                 // budget instead, which does not change the prompt.
-                ["chat_template_kwargs"] = TemplateKwargs(IsQwen),
+                ["chat_template_kwargs"] = TemplateKwargs(IsQwen, IsQwen4),
             };
             NoThinking(body);
             // the same tools as the conversation, so its start stays the same for the engine; it must only write here
@@ -1321,15 +1323,19 @@ public sealed class ChatClient(HttpClient? http = null)
     /// <summary>What the chat template is rendered with, the same for every request about a conversation (its answers and
     /// the lessons after them): these change the start of the prompt (DeepSeek writes "Reasoning Effort" into the system
     /// part and drops old thoughts without thinking), and then the engine reads the whole conversation again.</summary>
-    public static JsonObject TemplateKwargs(bool qwen = false)
+    public static JsonObject TemplateKwargs(bool qwen = false, bool qwen4 = false)
     {
+        var s = Settings.Shared;
         // Qwen's template knows low, medium, high/xhigh only: "max" (Maximaal) stopped every request with a template error
-        var effort = qwen && Settings.Shared.ReasoningEffort == "max" ? "high" : Settings.Shared.ReasoningEffort;
-        var kwargs = new JsonObject { ["enable_thinking"] = Settings.Shared.Thinking, ["reasoning_effort"] = effort };
+        var effort = qwen && s.ReasoningEffort == "max" ? "high" : s.ReasoningEffort;
+        // Qwen4's knows xhigh, high, low and off only, and stops on any other effort, and on an effort beside thinking off.
+        // Its own default is high, which Gemiddeld becomes; Maximaal is its xhigh.
+        if (qwen4) effort = !s.Thinking ? "off" : s.ReasoningEffort switch { "low" => "low", "max" => "xhigh", _ => "high" };
+        var kwargs = new JsonObject { ["enable_thinking"] = s.Thinking, ["reasoning_effort"] = effort };
         // the thinking of the steps since the last question goes back (reasoning_content), that of earlier questions not: Qwen3.8's
         // template keeps all of it by default, which made a conversation grow three times as fast on the Mac (2,217 against 729
         // tokens after three questions with Qwen3.8-Flash-Next). Qwen's card names this for agents.
-        if (qwen) kwargs["preserve_thinking"] = false;
+        if (qwen || qwen4) kwargs["preserve_thinking"] = false;
         return kwargs;
     }
 
@@ -1348,7 +1354,7 @@ public sealed class ChatClient(HttpClient? http = null)
             ["top_p"] = 1.0,
             ["max_tokens"] = MaxAnswerTokens,
             // enable_thinking is understood by both templates (DeepSeek maps it to thinking_mode)
-            ["chat_template_kwargs"] = TemplateKwargs(qwen),
+            ["chat_template_kwargs"] = TemplateKwargs(qwen, IsQwen4),
         };
         // Qwen's own settings (model cards of Qwen3.6 and Qwen3.8): with thinking top_p 0.95, top_k 20, min_p 0; without top_p 0.8,
         // top_k 20, min_p 0 (its presence penalty 1.5 is left out: the card warns it can mix languages). Otherwise the engine's
