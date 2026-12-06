@@ -126,8 +126,13 @@ public sealed class LlamaEngine : EngineBase
         // Without MTP (DeepSeek, Qwen3.6, Ministral, Ling, or MTP switched off) ngram-mod runs alone, only for a model that fits whole
         // in VRAM + RAM: checking a long proposal needs many experts at once, which from the SSD costs more than it saves. Measured on
         // the Mac (M3 Max): changing code with Qwen3.6-35B 52-62 -> 218-245 tok/s, DeepSeek Compact about 20 -> 45; not measured here.
+        // Not on the processor alone (no card, or no layer on it), where ngram-mod runs alone instead. Measured on a Ryzen 9 4900H
+        // (8 threads, no card) with Qwen4-35B-A3B Q4, ngram-mod alone against MTP with ngram-mod, in tok/s: Dutch prose 9.3 -> 7.6
+        // (34% of the drafts accepted), English prose 9.8 -> 8.9, new code 9.3 -> 10.8, changing code 19.9 -> 19.6. The processor
+        // checks a draft at nearly the cost of writing it, so only a well-guessed text gains. Without a card a model larger than
+        // RAM also streams from the SSD with no expert cache, which the rule above already kept MTP away from.
         bool mtp = false;
-        if (settings.Mtp && model.HasMtp && plan.ExpertCache == 0)
+        if (settings.Mtp && model.HasMtp && plan.FitsInMemory && plan.ExpertCache == 0 && plan.GpuLayers > 0)
         {
             var types = settings.NgramMod ? "draft-mtp,ngram-mod" : "draft-mtp";
             if (model.Mtp == "file" && s.Draft != null) { args.AddRange(new[] { "--spec-type", types, "--model-draft", s.Draft, "--spec-draft-n-max", "2" }); mtp = true; }

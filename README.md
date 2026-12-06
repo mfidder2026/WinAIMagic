@@ -139,7 +139,7 @@ It answered Dutch questions correctly (the author of "De avonden", the capital o
 |---|---|---|---|---|
 | 28 s | 25-37 tok/s | **10.0 tok/s** | 8.4 tok/s | 25,600 bytes (16 bits) |
 
-It answered Dutch and English questions correctly, called a tool and used its answer, and read the text and the shape in a picture. On this processor MTP made Dutch prose slower (36% of the drafts accepted); on a card that has not been measured.
+It answered Dutch and English questions correctly, called a tool and used its answer, and read the text and the shape in a picture. On this processor MTP made prose slower and new code a little faster, so the app leaves MTP off when a model runs on the processor alone and lets ngram-mod run alone. Measured with the app's arguments, thinking off, two runs of 300-400 tokens each, in tok/s for ngram-mod alone / MTP with ngram-mod: Dutch prose 9.3 / 7.6 (34% of the drafts accepted), English prose 9.8 / 8.9, new code 9.3 / 10.8, changing a file 19.9 / 19.6. On a card MTP has not been measured.
 
 **Send us your numbers.** Laptops are what we cannot measure ourselves. After a measurement under **Compare**, **Share on GitHub** opens [a form](https://github.com/mfidder2026/WinAIMagic/issues/new?template=meting.yml) where you drop the exported file. Nothing is sent until you send it there.
 

@@ -783,4 +783,33 @@ public class Qwen4Tests : EngineTest
         Assert.DoesNotContain("--model-draft", args);
         Assert.Equal("qwen4", Qwen4.Vision);
     }
+
+    /// <summary>On the processor alone MTP made prose slower (measured with Qwen4 on a Ryzen 9 4900H): ngram-mod runs alone there,
+    /// and a model that streams from the SSD without a card gets neither, as with a card.</summary>
+    [Fact]
+    public void NoMtpOnTheProcessorAlone()
+    {
+        var settings = WinAIMagic.Core.Support.Settings.Shared;
+        settings.Mtp = true;
+        settings.NgramMod = true;
+        // the context the app chooses for that PC, as EveryPcGetsAPlanForQwen4
+        MemoryPlan Plan(int vram, int ram) => MemoryPlanner.Plan(Index, Pc(vram, ram), MemoryPlanner.ContextSize(Index, Pc(vram, ram), 65_536, false, EngineKind.Llama), false);
+        List<string> Args(int vram, int ram, IGpuBackend backend) =>
+            new LlamaEngine(port: 9000).Arguments(new EngineStart(Qwen4, ["a"], Plan(vram, ram), backend)).ToList();
+        var processor = Args(0, 32, FakeGpuBackend.Cpu());
+        Assert.Equal("0", processor[processor.IndexOf("--n-gpu-layers") + 1]);
+        Assert.Equal("ngram-mod", processor[processor.IndexOf("--spec-type") + 1]);
+        Assert.Single(processor, "--spec-type");
+        Assert.DoesNotContain("--spec-draft-n-max", processor);
+        // larger than RAM without a card: no expert cache, but streaming all the same
+        Assert.True(Plan(0, 32).FitsInMemory);
+        Assert.False(Plan(0, 16).FitsInMemory);
+        Assert.DoesNotContain("--spec-type", Args(0, 16, FakeGpuBackend.Cpu()));
+        // with a card, MTP as before, also with all experts in RAM
+        foreach (var vram in new[] { 16, 8 })
+        {
+            var card = Args(vram, 32, FakeGpuBackend.Nvidia(vram));
+            Assert.Equal("draft-mtp,ngram-mod", card[card.IndexOf("--spec-type") + 1]);
+        }
+    }
 }
