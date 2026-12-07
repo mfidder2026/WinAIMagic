@@ -1,6 +1,6 @@
-# Parity with MacAIMagic 1.14.19 (WinAIMagic 1.14.21)
+# Parity with MacAIMagic 1.14.21 (WinAIMagic 1.14.21)
 
-How this version relates to MacAIMagic at commit `26276fc`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
+How this version relates to MacAIMagic at commit `51be8fb`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
 
 ## Questions for the Mac
 
@@ -54,6 +54,10 @@ The questions as they were asked:
 | `Support/Voice`, `ModernSpeech`, `AgentSettingsView` | `App/Speech`, `App/Microphone`, `Engine/SpeechEngine`, `Chat/Agent/SpeechText`, `App/Views/AgentTab` | Adapted: reading aloud with Windows' voices; speaking and Telegram voice messages through the speech engine with Whisper large-v3-turbo instead of SpeechAnalyzer, both on the PC |
 
 ## Taken over since the first port
+
+### Up to `51be8fb` (Mac 1.14.21): the Mac took over Qwen4 and 1.14.21
+
+`51be8fb` takes over WinAIMagic `64431fd` … `2eb139f` (Qwen4-35B-A3B with patch 0003, its template efforts, the engine's own release number, version 1.14.21), so nothing in it is new here. Its one note for the PC: Qwen4's template also accepts no effort at all (it takes high), so a request that sends only `enable_thinking` needs no change; that holds here too. Its Qwen4 tests are in the test list; the ones on the Mac's own fit and MTP file are checked by hand (Qwen4Tests here computes the plans per PC).
 
 ### Here first (1.14.21): no MTP on the processor alone
 
