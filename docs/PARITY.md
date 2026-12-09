@@ -1,4 +1,4 @@
-# Parity with MacAIMagic 1.14.22 (WinAIMagic 1.14.21)
+# Parity with MacAIMagic 1.14.22 (WinAIMagic 1.14.22)
 
 How this version relates to MacAIMagic at commit `9b012bd`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
 
