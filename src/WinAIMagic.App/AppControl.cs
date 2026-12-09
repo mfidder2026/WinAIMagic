@@ -41,6 +41,7 @@ public sealed class AppControl : IAppControl
         ["documents"] = PaneKind.Documents, ["documenten"] = PaneKind.Documents, ["images"] = PaneKind.Images, ["beeld"] = PaneKind.Images,
         ["compare"] = PaneKind.Compare, ["vergelijken"] = PaneKind.Compare, ["cluster"] = PaneKind.Cluster,
         ["system"] = PaneKind.System, ["systeem"] = PaneKind.System, ["help"] = PaneKind.Help, ["hulp"] = PaneKind.Help,
+        ["log"] = PaneKind.Log, ["logboek"] = PaneKind.Log, ["logs"] = PaneKind.Log,
     };
 
     public AppControl(AppState app)

@@ -8,7 +8,7 @@ using WinAIMagic.Studio;
 
 namespace WinAIMagic.App;
 
-public enum PaneKind { Live, Models, Documents, Images, Tasks, Compare, Cluster, System, Help, Chat }
+public enum PaneKind { Live, Models, Documents, Images, Tasks, Compare, Cluster, System, Help, Chat, Log }
 
 public readonly record struct Pane(PaneKind Kind, Guid? Conversation = null);
 
@@ -149,6 +149,20 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
     public EngineState EngineState => TestState ?? Host.Engine?.State ?? EngineState.Stopped;
     /// <summary>The second engine (documents, a description for an image) when it was ever started.</summary>
     public IEngine? FastEngine => documentHost?.FastEngine;
+
+    /// <summary>The name of the chat model whose engine failed, or null.</summary>
+    public string? FailedChatModel => EngineState.Status == Engine.EngineStatus.Failed
+        ? Host.Engine?.Model?.ShortName ?? Host.SelectedModel?.ShortName ?? Lang.L("Model") : null;
+
+    /// <summary>Every engine that stopped on its own, with its model and why: the chat model and the fast model.</summary>
+    public List<(string Model, string Message)> FailedEngines()
+    {
+        var o = new List<(string, string)>();
+        if (FailedChatModel is { } chat) o.Add((chat, EngineState.Message));
+        if (FastEngine is { State.Status: Engine.EngineStatus.Failed } f) o.Add((f.Model?.ShortName ?? Lang.L("Snel model"), f.State.Message));
+        return o;
+    }
+
     public double TokensPerSec => Host.Metrics.Current?.TokensPerSec ?? 0;
     public Uri BaseUrl => TestUrl ?? Host.Engine?.BaseUrl ?? EngineBase.Url(Settings.Host, Settings.Port);
     /// <summary>The model the chat talks to.</summary>

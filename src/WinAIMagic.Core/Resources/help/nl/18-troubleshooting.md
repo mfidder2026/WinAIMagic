@@ -1,10 +1,11 @@
 ---
 title: Problemen oplossen
 icon: Repair
-keywords: probleem fout werkt niet traag start niet vastgelopen geheugen VRAM download mislukt Defender UAC log
+keywords: probleem fout werkt niet traag start niet startte niet vastgelopen geheugen VRAM download mislukt Defender UAC log logboek logbestand foutmelding NVIDIA-pakket DLL
 ---
 ## De engine start niet
-- Open **Systeem** en kijk wat er oranje staat; meestal staat er een knop bij.
+- Bovenin staat dan **startte niet** met de reden; wijs ernaar voor de hele melding. Het **Logboek** in de zijbalk (het pictogram wordt roze) zegt wat er misging en waarom, en toont de logbestanden.
+- Open **Systeem** en kijk wat er oranje staat; meestal staat er een knop bij. Heeft de pc een NVIDIA-kaart, dan installeert Systeem ook het NVIDIA-pakket: zonder dat draait een model in de beperkte modus.
 - Houdt Windows Defender de engine tegen, dan opent **Open Windows-beveiliging** het juiste scherm.
 - Sluit grote programma's en games, en kies zo nodig een kleiner model.
 
@@ -28,5 +29,12 @@ Druk nog eens op **Download**: de download gaat verder waar hij was. Zegt de kaa
 ## De vraag van Windows (UAC) verschijnt niet
 Hij kan achter het venster van WinAIMagic staan. Kijk in de taakbalk, of druk op Alt+Tab.
 
+## Het Logboek
+**Logboek** in de zijbalk heeft twee delen.
+- **Nu**: wat er op dit moment misgaat, in gewone woorden. Een model dat niet startte, met de reden en **Opnieuw**; een afbeelding of spraak die niet lukte; en welke engine de app koos. Staat daar dat het NVIDIA-pakket ontbreekt, dan brengt **Naar Systeem** je naar de knop die het installeert.
+- **Logbestanden**: wat de engines en de app opschrijven, per onderdeel (model, snel model, beeld, spraak, app). Elke regel heeft een pictogram: een rood kruis voor een fout, een oranje driehoek voor een waarschuwing, een terminal voor het commando waarmee de engine startte, en een i voor een regel van de app zelf. Het aantal fouten staat op elk tabblad. Terwijl een model laadt, komen nieuwe regels er vanzelf onder.
+
+Met **Alleen fouten en waarschuwingen** zie je alleen wat telt. De kopieerknop zet de regels op het klembord, om te delen; de bestandsknop en **Open map** openen de volledige logbestanden.
+
 ## Nog steeds vast?
-Open **Vergelijken → Exporteer meting**, of kijk in `%LOCALAPPDATA%\WinAIMagic\engine.log`.
+Kopieer de melding uit het **Logboek**, open **Vergelijken → Exporteer meting**, of kijk in `%LOCALAPPDATA%\WinAIMagic\engine.log`.

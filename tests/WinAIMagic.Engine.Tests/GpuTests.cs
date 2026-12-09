@@ -106,6 +106,30 @@ public class GpuChoiceTests : EngineTest
         Assert.Equal("cpu", GpuDetection.Choose(cards, BackendProbe.AllPresent(), "cpu").Backend.Id);
     }
 
+    /// <summary>An NVIDIA card before the NVIDIA pack is installed: the engine says that, not "install WinAIMagic again".</summary>
+    [Fact]
+    public void WithoutTheNvidiaPackTheEngineSaysSo()
+    {
+        var probe = new BackendProbe { EngineFileExists = (_, file) => file == NvidiaPack.ManifestName, ComputeCapability = () => "8.6" };
+        var cuda = new NvidiaBackend(new[] { Rtx() }, probe);
+        Assert.Equal("Het NVIDIA-pakket is nog niet geïnstalleerd: zie Systeem.", cuda.Unavailable);
+        // never a real engine in a test
+        Assert.False(File.Exists(LlamaEngine.Binary(cuda)));
+        var qwen = ModelCatalog.Shared.Model("qwen4-35b-a3b-q4")!;
+        var plan = MemoryPlanner.Plan(TestModels.Index("qwen35moe", 40, 2_678_180_352, 491_782_144), SystemInfo.Simulated(FakeGpuBackend.Nvidia(16), 64, 10), 32_768, false);
+        using var e = new LlamaEngine(FreePort());
+        e.Start(new EngineStart(qwen, new[] { @"C:\models\q.gguf" }, plan, cuda));
+        Assert.Equal(EngineStatus.Failed, e.State.Status);
+        Assert.Equal(cuda.Unavailable, e.State.Message);
+
+        // the app runs in the limited mode then, and the Logboek page points at Systeem
+        var withVulkan = new BackendProbe { EngineFileExists = (folder, file) => file == NvidiaPack.ManifestName || folder == "vulkan", ComputeCapability = () => "8.6" };
+        var choice = GpuDetection.Choose(new[] { Rtx() }, withVulkan);
+        Assert.Equal("vulkan", choice.Backend.Id);
+        Assert.True(choice.PackMissing);
+        Assert.False(GpuDetection.Choose(new[] { Rtx() }, BackendProbe.AllPresent()).PackMissing);
+    }
+
     [Fact]
     public void MissingEngineFilesFallBack()
     {

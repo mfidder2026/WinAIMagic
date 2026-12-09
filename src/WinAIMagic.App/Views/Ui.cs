@@ -101,7 +101,7 @@ public static class Ui
     public static LinearGradientBrush CardEdge(Color glow) =>
         Theme.Gradient(new Point(0, 0), new Point(1, 1), Theme.Alpha(glow, 0.55), Theme.Alpha(Colors.White, 0.06), Theme.Alpha(glow, 0.15));
 
-    private static LinearGradientBrush CardFill(Color glow) =>
+    public static LinearGradientBrush CardFill(Color glow) =>
         Theme.Gradient(new Point(0, 0), new Point(1, 1), Theme.Alpha(glow, 0.09), Theme.Alpha(Colors.White, 0.045));
 
     /// <summary>GlassCard: a translucent card with a soft gradient edge; radius 18, padding 18.</summary>

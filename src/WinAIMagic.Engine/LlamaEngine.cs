@@ -59,8 +59,9 @@ public sealed class LlamaEngine : EngineBase
     public static string Binary(IGpuBackend backend, string name = "llama-server.exe") =>
         Path.Combine(Paths.EngineRoot, backend.EngineFolder, name);
 
+    /// <summary>The backend says best what is missing: the NVIDIA pack not installed yet is not a broken installation.</summary>
     protected override string? Missing(EngineStart s) =>
-        File.Exists(ExecutableOverride ?? Binary(s.Backend)) ? null : L("Engine niet gevonden. Installeer WinAIMagic opnieuw.");
+        File.Exists(ExecutableOverride ?? Binary(s.Backend)) ? null : s.Backend.Unavailable ?? L("Engine niet gevonden. Installeer WinAIMagic opnieuw.");
 
     public IReadOnlyList<string> Arguments(EngineStart s)
     {

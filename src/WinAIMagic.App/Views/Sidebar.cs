@@ -22,6 +22,7 @@ public sealed partial class Sidebar : Grid
     private readonly Dictionary<Guid, (Button Button, TextBlock Title, TextBlock Time, ProgressRing Busy, Microsoft.UI.Xaml.Shapes.Ellipse Waiting)> chatRows = new();
     private string chatOrder = "";
     private Pane pane;
+    private bool failing;
 
     public Sidebar(AppState app)
     {
@@ -55,7 +56,7 @@ public sealed partial class Sidebar : Grid
             // the owner's order (as on the Mac)
             (PaneKind.Live, L("Live"), Glyph.Live), (PaneKind.Models, L("Modellen"), Glyph.Models), (PaneKind.Documents, L("Documenten"), Glyph.Document),
             (PaneKind.Images, L("Beeld"), Glyph.Image), (PaneKind.Tasks, L("Taken"), Glyph.Tasks), (PaneKind.Cluster, L("Cluster"), Glyph.Cluster),
-            (PaneKind.Compare, L("Vergelijken"), Glyph.Compare), (PaneKind.System, L("Systeem"), Glyph.System), (PaneKind.Help, L("Hulp"), Glyph.Help),
+            (PaneKind.Compare, L("Vergelijken"), Glyph.Compare), (PaneKind.System, L("Systeem"), Glyph.System), (PaneKind.Log, L("Logboek"), Glyph.Log), (PaneKind.Help, L("Hulp"), Glyph.Help),
         })
         {
             var icon = Ui.Icon(glyph, 15, Theme.Secondary);
@@ -99,6 +100,13 @@ public sealed partial class Sidebar : Grid
     private void Update()
     {
         modelName.SetIfChanged(app.Host.SelectedModel?.Name ?? "");
+        // a model that did not start: Logboek in pink, where the reason is
+        bool failing = app.FailedEngines().Count > 0;
+        if (failing != this.failing)
+        {
+            this.failing = failing;
+            Mark(pane);
+        }
         // a heartbeat check with nothing to report yet is not shown
         var list = app.Store.Conversations.Where(c => c.Hidden != true).ToList();
         var order = string.Join(",", list.Select(c => c.Id));
@@ -197,7 +205,7 @@ public sealed partial class Sidebar : Grid
         {
             bool lit = now.Kind == kind;
             button.Background = lit ? on : off;
-            icon.Foreground = lit ? new SolidColorBrush(Theme.Rgb(0x9F, 0xB1, 0xFF)) : Theme.Secondary;
+            icon.Foreground = lit ? new SolidColorBrush(Theme.Rgb(0x9F, 0xB1, 0xFF)) : kind == PaneKind.Log && failing ? Theme.Solid(Theme.Pink) : Theme.Secondary;
         }
         foreach (var (id, row) in chatRows)
             row.Button.Background = now.Kind == PaneKind.Chat && now.Conversation == id ? on : off;

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using WinAIMagic.Chat;
+using WinAIMagic.Core.Support;
 using Xunit;
 
 namespace WinAIMagic.Studio.Tests;
@@ -7,6 +8,9 @@ namespace WinAIMagic.Studio.Tests;
 /// <summary>The chat model rewriting the description for the image model, with stand-ins for the engine and the web. Names as on the Mac.</summary>
 public class ImagePromptTests
 {
+    // the steps are checked in Dutch; another test's Dispose loads settings in the pc's own language
+    public ImagePromptTests() => Settings.Shared.Language = "nl";
+
     private static JsonObject Answer(string? content, JsonArray? calls = null)
     {
         var message = new JsonObject { ["role"] = "assistant", ["content"] = content };

@@ -307,7 +307,7 @@ public sealed class ChatPage : IPage
         {
             EngineStatus.Running => L("Model geladen"),
             EngineStatus.Starting => state.Message,
-            EngineStatus.Failed => L("Engine fout"),
+            EngineStatus.Failed => state.Message,
             EngineStatus.Stopping => state.Message,
             _ => L("Model niet geladen"),
         };

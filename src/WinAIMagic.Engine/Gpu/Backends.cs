@@ -42,9 +42,13 @@ public sealed class NvidiaBackend : GpuBackendBase
     public override string? Unavailable =>
         capability == 0 ? L("De videokaart meldt geen compute capability: de driver is te oud of nvidia-smi ontbreekt.")
         : capability < MinCapability ? L($"Compute capability {capability.ToString(CultureInfo.InvariantCulture)} is te oud (minimaal {MinCapability.ToString("0.0", CultureInfo.InvariantCulture)}).")
-        : !probe.EngineFileExists(EngineFolder, "llama-server.exe")
-            ? probe.EngineFileExists("", NvidiaPack.ManifestName) ? L("Het NVIDIA-pakket is nog niet geïnstalleerd: zie Systeem.") : L($"engine\\{EngineFolder} ontbreekt in de installatie.")
+        : PackMissing ? L("Het NVIDIA-pakket is nog niet geïnstalleerd: zie Systeem.")
+        : !probe.EngineFileExists(EngineFolder, "llama-server.exe") ? L($"engine\\{EngineFolder} ontbreekt in de installatie.")
         : null;
+
+    /// <summary>The setup without its NVIDIA pack: the card could run CUDA once Systeem has installed it.</summary>
+    public bool PackMissing => capability >= MinCapability && !probe.EngineFileExists(EngineFolder, "llama-server.exe")
+        && probe.EngineFileExists("", NvidiaPack.ManifestName);
 
     public override string? TieredUnavailable =>
         Unavailable ?? (probe.EngineFileExists("tiered\\bin", "wam-glm.exe") ? null : L("engine\\tiered ontbreekt in de installatie."));

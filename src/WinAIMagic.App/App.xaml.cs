@@ -20,7 +20,7 @@ public partial class App : Application
     /// <summary>What brought the app down stays readable: crash.log in the data folder.</summary>
     public static void Log(Exception? e)
     {
-        try { File.AppendAllText(Path.Combine(Paths.AppData, "crash.log"), $"{DateTime.Now:s} {e}{Environment.NewLine}{Environment.NewLine}"); }
+        try { File.AppendAllText(Paths.CrashLog, $"{DateTime.Now:s} {e}{Environment.NewLine}{Environment.NewLine}"); }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
     }
 

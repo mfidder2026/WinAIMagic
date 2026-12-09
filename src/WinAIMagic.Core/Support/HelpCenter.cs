@@ -120,6 +120,7 @@ public static class HelpCenter
         "Tasks" => "tasks",
         "System" => "system",
         "Help" => "start",
+        "Log" => "troubleshooting",
         "Chat" => "chat",
         _ => "models",
     };

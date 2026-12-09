@@ -5,7 +5,8 @@ using static WinAIMagic.Core.Support.Lang;
 namespace WinAIMagic.Engine;
 
 /// <summary>The backend chosen, why, and what was tried before it.</summary>
-public sealed record BackendChoice(IGpuBackend Backend, string Reason, IReadOnlyList<string> Tried);
+/// <summary>`PackMissing`: a faster engine for this card is there to install, an NVIDIA card before the NVIDIA pack (Systeem installs it).</summary>
+public sealed record BackendChoice(IGpuBackend Backend, string Reason, IReadOnlyList<string> Tried, bool PackMissing = false);
 
 /// <summary>Finds the cards and picks the fastest backend that runs on them (brief 3a, "Herkenning en keuze").</summary>
 public static class GpuDetection
@@ -44,7 +45,7 @@ public static class GpuDetection
                 tried.Add($"{b.DisplayName}: {why}");
                 continue;
             }
-            return new BackendChoice(b, ReasonFor(b, tried, preferred), tried);
+            return new BackendChoice(b, ReasonFor(b, tried, preferred), tried, b is not NvidiaBackend && chain.OfType<NvidiaBackend>().Any(n => n.PackMissing));
         }
         // the installation is broken: the last in the chain is CPU, the system check says what is missing
         return new BackendChoice(chain[^1], L("Geen enkele engine is aanwezig.") + " " + string.Join(" ", tried), tried);

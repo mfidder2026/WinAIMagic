@@ -359,7 +359,7 @@ public abstract class EngineBase : IEngine
     {
         var line = LogFilter.Clean(raw);
         try { log?.WriteLine(line); } catch (Exception e) when (e is IOException or ObjectDisposedException) { }
-        if (line.Length == 0 || line.Contains("llama_model_loader:") || line.Contains("print_info: general.") || line.Contains("quantize.")) return;
+        if (line.Length == 0 || LogLine.IsNoise(line)) return;
         lock (gate)
         {
             tail.Add(line);
@@ -410,9 +410,9 @@ public abstract class EngineBase : IEngine
         }
         else
         {
-            string last;
-            lock (gate) last = tail.LastOrDefault(l => l.Contains("error") || l.Contains("failed")) ?? tail.LastOrDefault() ?? "";
-            State = EngineState.Failed(L($"Engine gestopt (code {code}): {last}"));
+            List<string> said;
+            lock (gate) said = [.. tail];
+            State = EngineState.Failed(EngineFailure.Stopped(code, said));
         }
     }
 

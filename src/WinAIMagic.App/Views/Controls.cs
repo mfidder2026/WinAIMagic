@@ -522,6 +522,14 @@ public sealed partial class StatusPill : Grid
         var store = app.Host.Store;
         var ready = store.Catalog.Models.Where(m => store.StatusOf(m.Id).IsComplete).ToList();
         bool active = app.EngineState.IsActive;
+        // a model that did not start: why, on the Logboek page
+        if (app.FailedEngines().Count > 0)
+        {
+            var why = new MenuFlyoutItem { Text = L("Waarom? Bekijk het Logboek"), Icon = Ui.Icon(Glyph.Error, 14, Theme.Solid(Theme.Pink)) };
+            why.Click += (_, _) => app.Pane = new Pane(PaneKind.Log);
+            menu.Items.Add(why);
+            menu.Items.Add(new MenuFlyoutSeparator());
+        }
         if (ready.Count == 0) menu.Items.Add(new MenuFlyoutItem { Text = L("Nog geen model gedownload"), IsEnabled = false });
         else
         {
@@ -564,10 +572,23 @@ public sealed partial class StatusPill : Grid
     {
         EngineStatus.Running => (role == null ? L($"{name ?? "Model"} actief") : L($"{name ?? "Model"} actief ({role})"), Theme.Mint, 1),
         EngineStatus.Starting => (role == null ? L($"{name ?? "Model"} laden…") : L($"{name ?? "Model"} laden… ({role})"), Theme.Amber, 2),
-        EngineStatus.Failed => (L($"{name ?? "Model"}: fout"), Theme.Pink, 3),
+        EngineStatus.Failed => (L($"{name ?? "Model"} startte niet") + " · " + Gist(s.Message), Theme.Pink, 3),
         EngineStatus.Stopping => (L($"{name ?? "Model"} ontladen…"), Theme.Accent, 2),
         _ => null,
     };
+
+    /// <summary>The gist of a failure for the pill, up to its code or its first colon; the whole message is in the tip and on the
+    /// Logboek page.</summary>
+    internal static string Gist(string message)
+    {
+        int cut = message.Length;
+        foreach (var mark in new[] { " (code ", ": " })
+        {
+            int i = message.IndexOf(mark, StringComparison.Ordinal);
+            if (i > 0 && i < cut) cut = i;
+        }
+        return message[..cut].TrimEnd('.', ' ');
+    }
 
     private void UpdateAll()
     {
@@ -580,6 +601,10 @@ public sealed partial class StatusPill : Grid
         var color = parts.Count == 0 ? Theme.Rgb(140, 145, 160) : parts.MaxBy(p => p.Rank).Color;
         text.MaxWidth = 520;
         Say(parts.Count == 0 ? L("Geen model · klik om te starten") : string.Join(" · ", parts.Select(p => p.Text)));
+        var failed = app.FailedEngines();
+        var tip = failed.Count == 0 ? L("Welk model er draait. Klik om een model te starten of te stoppen.")
+            : string.Join("\n\n", failed.Select(f => L($"{f.Model} startte niet:") + " " + f.Message)) + "\n\n" + L("Klik voor het menu; het Logboek toont de details.");
+        if (!Equals(ToolTipService.GetToolTip(this), tip)) this.Tip(tip);
         dot.Fill = new SolidColorBrush(color);
         BorderBrush = Theme.Solid(color, 0.4);
     }
@@ -602,9 +627,11 @@ public sealed partial class StatusPill : Grid
         {
             EngineStatus.Running => L($"{app.Host.Engine?.Model?.ShortName ?? "Model"} actief"),
             EngineStatus.Starting or EngineStatus.Stopping => s.Message,
-            EngineStatus.Failed => L("Engine fout"),
+            EngineStatus.Failed => L("Engine startte niet") + " · " + Gist(s.Message),
             _ => L("Engine uit"),
         });
+        var tip = s.Status == EngineStatus.Failed ? s.Message : L("Engine-status: klik voor het live dashboard");
+        if (!Equals(ToolTipService.GetToolTip(this), tip)) this.Tip(tip);
         dot.Fill = new SolidColorBrush(color);
         BorderBrush = Theme.Solid(color, 0.4);
     }

@@ -183,6 +183,7 @@ public sealed partial class ShellWindow : Window
                 PaneKind.Cluster => new ClusterPage(app),
                 PaneKind.System => new SystemPage(app),
                 PaneKind.Help => new HelpPage(app),
+                PaneKind.Log => new LogPage(app),
                 PaneKind.Tasks => new TasksPage(app),
                 PaneKind.Chat => new ChatPage(app),
                 _ => new ModelsPage(app),
@@ -205,7 +206,7 @@ public sealed partial class ShellWindow : Window
 
     private async Task StartUp()
     {
-        string? pageArg = Arg("page") switch { "Documenten" => "Documents", "Beeld" => "Images", "Vergelijken" => "Compare", "Modellen" => "Models", "Systeem" => "System", "Hulp" => "Help", "Taken" => "Tasks", var p => p };
+        string? pageArg = Arg("page") switch { "Documenten" => "Documents", "Beeld" => "Images", "Vergelijken" => "Compare", "Modellen" => "Models", "Systeem" => "System", "Hulp" => "Help", "Taken" => "Tasks", "Logboek" => "Log", var p => p };
         Pane? forced = Enum.TryParse<PaneKind>(pageArg, true, out var kind) ? new Pane(kind, kind == PaneKind.Chat ? app.Store.Selection : null) : null;
         // first run: the models until one is there
         bool ready = app.Host.Store.StatusOf(app.Host.SelectedModelId).IsComplete;
@@ -338,8 +339,42 @@ public sealed partial class ShellWindow : Window
 #if DEBUG
     /// <summary>Hidden, debug builds: --fake-engine (a scripted stream), --fake-state=starting|failed, --attach=file;file,
     /// --paste=file:path|bitmap:path|textbitmap:path (the paste logic on a local data package), --folder=path, --lag-log=file (the
-    /// longest wait of the UI thread per second).</summary>
-    private Microsoft.UI.Dispatching.DispatcherQueueTimer? chatHook, documentHook;
+    /// longest wait of the UI thread per second), --shot=file.png[;seconds] (the window drawn by XAML itself, also when the
+    /// screen shows it black: a display that is off, a remote session).</summary>
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? chatHook, documentHook, shotHook;
+
+    private void RunShotHook()
+    {
+        if (Arg("shot") is not { } shot) return;
+        var parts = shot.Split(';');
+        shotHook = DispatcherQueue.CreateTimer();
+        shotHook.IsRepeating = false;
+        shotHook.Interval = TimeSpan.FromSeconds(parts.Length > 1 && double.TryParse(parts[1], out var s) ? s : 5);
+        shotHook.Tick += async (_, _) =>
+        {
+            try
+            {
+                // only the window: the animated background reaches beyond it
+                var root = (FrameworkElement)Content;
+                var clip = root.Clip;
+                root.Clip = new RectangleGeometry { Rect = new Rect(0, 0, root.ActualWidth, root.ActualHeight) };
+                var bitmap = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+                try { await bitmap.RenderAsync(root); }
+                finally { root.Clip = clip; }
+                var pixels = await bitmap.GetPixelsAsync();
+                using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+                var encoder = await Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, stream);
+                encoder.SetPixelData(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied,
+                    (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, 96, 96, System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.ToArray(pixels));
+                await encoder.FlushAsync();
+                stream.Seek(0);
+                using var file = File.Create(parts[0]);
+                await System.IO.WindowsRuntimeStreamExtensions.AsStreamForRead(stream).CopyToAsync(file);
+            }
+            catch (Exception e) { File.WriteAllText(parts[0] + ".error.txt", e.ToString()); }
+        };
+        shotHook.Start();
+    }
 
     /// <summary>Hidden: --project, --huisstijl, --attach-doc, --doc=busy (see DocumentHooks), --export=file (Vergelijken), --sim-gpu=VRAM in GB
     /// (a PC with the main engine, for the cluster screen; 0: no card), --sim-ram=RAM in GB beside it (the plans of a laptop).</summary>
@@ -371,11 +406,12 @@ public sealed partial class ShellWindow : Window
         {
             "starting" => Engine.EngineState.Starting(L("Model laden…")),
             "stopping" => Engine.EngineState.Stopping(L("Model ontladen…")),
-            "failed" => Engine.EngineState.Failed(L($"Engine gestopt (code {1}): {"fake"}")),
+            "failed" => Engine.EngineState.Failed(Engine.EngineFailure.Stopped(unchecked((int)0xC0000135), ["$ engine"])),
             _ => args.Contains("--fake-engine") ? Engine.EngineState.Running : null,
         };
         if (args.Contains("--fake-engine")) app.Host.Metrics.Fast = true;
         RunDocumentHooks();
+        RunShotHook();
         if (Arg("lag-log") is { } lagFile)
         {
             var tick = DispatcherQueue.CreateTimer();

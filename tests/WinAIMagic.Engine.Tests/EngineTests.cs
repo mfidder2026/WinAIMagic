@@ -476,6 +476,16 @@ public class LlamaEngineTests : EngineTest
         Assert.Contains("loading the model failed", e.State.Message);
     }
 
+    /// <summary>A crash of Windows' own (a DLL not found) in words, with its code as Windows writes it.</summary>
+    [Fact]
+    public void ACrashCodeIsSaidInWords()
+    {
+        using var e = Fake("--exit", unchecked((int)0xC0000135).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        e.Start(Start());
+        Assert.True(WaitUntil(() => e.State.Status == EngineStatus.Failed), e.State.ToString());
+        Assert.StartsWith("De engine kon een onderdeel (een DLL) niet vinden (code 0xC0000135)", e.State.Message);
+    }
+
     /// <summary>engine.log and the tail: never the upstream name; the tail not the metadata dump.</summary>
     [Fact]
     public async Task TheLogIsFiltered()
