@@ -64,6 +64,8 @@ The questions as they were asked:
 - Not needed: `d9f194c` (Qwen4 measured on the M4 Max: 65 tok/s in the benchmark, MTP slower on its Dutch story by 8% and faster on code and thinking, which agrees with `2acecad` here), `0afc0cf`, `e7689ff`, `37cfc43`, `f0dcfcc`, `9b012bd` (the Mac's release notes, numbers and zips). WinAIMagic takes 1.14.22 with this.
 - The open question about Looped-Qwen3.8 on Splash is not answered yet (`e7689ff`: it is for the M4 Max).
 
+Released as WinAIMagic 1.14.22 (2026-12-09) with 1.14.20's NVIDIA pack published again byte for byte (sha256 `07fee7e6…`): the CUDA engines did not change, so an update from 1.14.20 or 1.14.21 keeps them. The 1.14.21 release was removed, its tag kept.
+
 ### Up to `51be8fb` (Mac 1.14.21): the Mac took over Qwen4 and 1.14.21
 
 `51be8fb` takes over WinAIMagic `64431fd` … `2eb139f` (Qwen4-35B-A3B with patch 0003, its template efforts, the engine's own release number, version 1.14.21), so nothing in it is new here. Its one note for the PC: Qwen4's template also accepts no effort at all (it takes high), so a request that sends only `enable_thinking` needs no change; that holds here too. Its Qwen4 tests are in the test list; the ones on the Mac's own fit and MTP file are checked by hand (Qwen4Tests here computes the plans per PC).
