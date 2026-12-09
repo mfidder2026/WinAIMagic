@@ -10,7 +10,8 @@ keywords: sneltoets toetsenbord shortcut F1
 | Shift+Enter | Nieuwe regel in je bericht |
 | Ctrl+V | Plakken, ook afbeeldingen en schermafbeeldingen |
 | F1 | De hulp bij het scherm dat open is |
-| Enter op een goedkeuringskaart | Toestaan |
-| Esc op een goedkeuringskaart | Weigeren |
+| Enter terwijl het model werkt | Bericht klaarzetten: het gaat mee met de volgende stap |
+| Enter op een goedkeuringskaart | Toestaan (niet als er tekst in het invoerveld staat) |
+| Esc op een goedkeuringskaart | Weigeren (niet als er tekst in het invoerveld staat) |
 
 Een schermafbeelding maak je met Windows-toets+Shift+S; plak hem daarna met Ctrl+V in de chat.

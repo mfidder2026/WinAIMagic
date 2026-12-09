@@ -73,6 +73,25 @@ public class LongMessageViewTests
         Assert.True(f.Head.Length + f.Tail.Length <= 8000);
     }
 
+    /// <summary>While the model writes a long text, the start of its shown end stays put: it moved a line with every line that came
+    /// in, and the chat jumped several times a second (seen on the Mac's M4 Max, 2026-12-08; cde5e3c).</summary>
+    [Fact]
+    public void TheEndOfAGrowingTextDoesNotMoveWithEveryLine()
+    {
+        var text = string.Join("\n", Enumerable.Range(1, 600).Select(i => $"regel {i} van het gedicht"));
+        var starts = new HashSet<string>();
+        for (int i = 601; i <= 640; i++)
+        {
+            text += $"\nregel {i} van het gedicht";
+            var f = LongText.Folded(text)!.Value;
+            starts.Add(f.Tail.Split('\n')[0]);
+            Assert.EndsWith($"regel {i} van het gedicht", f.Tail);
+            Assert.True(f.Head.Length + f.Tail.Length <= 8000);
+        }
+        // 40 lines of about 27 characters: the end's first line changes once or twice, not 40 times
+        Assert.True(starts.Count <= 3, string.Join(" | ", starts));
+    }
+
     [Fact]
     public void AnOrdinaryAnswerIsNotFolded() => Assert.Null(LongText.Folded(new string('x', 5000)));
 }

@@ -1,6 +1,6 @@
-# Parity with MacAIMagic 1.14.21 (WinAIMagic 1.14.21)
+# Parity with MacAIMagic 1.14.22 (WinAIMagic 1.14.21)
 
-How this version relates to MacAIMagic at commit `51be8fb`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
+How this version relates to MacAIMagic at commit `9b012bd`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
 
 ## Questions for the Mac
 
@@ -56,6 +56,13 @@ The questions as they were asked:
 | `Support/Voice`, `ModernSpeech`, `AgentSettingsView` | `App/Speech`, `App/Microphone`, `Engine/SpeechEngine`, `Chat/Agent/SpeechText`, `App/Views/AgentTab` | Adapted: reading aloud with Windows' voices; speaking and Telegram voice messages through the speech engine with Whisper large-v3-turbo instead of SpeechAnalyzer, both on the PC |
 
 ## Taken over since the first port
+
+### Up to `9b012bd` (Mac 1.14.21 and 1.14.22): typing while the model works, a chat that does not jump
+
+- **Typing while the model works** (`2f268fb`, taken over). `ChatClient.Queue`/`Queued`/`TakeQueued`/`Unqueue`/`SendNow`/`Joined` as on the Mac: a message typed while the model works waits above the input field (a clock, ✕ back to the field, **Nu sturen**), goes into the conversation at the start of the next round of steps (right after the last tool result, so the model reads it with that result), takes the place of the app's own nudge, or goes as the next question after the answer; several go as one question. Nu sturen stops the run (a step waiting for approval is refused) and sends once it has stopped; after Stop or an error the input field takes back what waited. Enter and Escape no longer answer an approval card while the field holds text (before, Enter was off only with the field focused and Escape always answered). Tests: the Mac's five (QueuedMessageTests) plus AWaitingMessageReplacesTheNudge. UI check in a debug build with `--data` and `--fake-engine`: the waiting box showed under a running "traag stappen" and its message went in right after the step's result; with the approval card up and text typed, Enter queued the message and the card stayed; Nu sturen stopped the steps and the waiting message went as the next question; after Stop the input field held the waiting message again. As on the Mac, an automatic message with an image (view_image) stays when a waiting message follows it.
+- **A chat that does not jump** (`cde5e3c`, adapted). The folded long answer (`LongText.Folded`) had the same cause: its end moved with every character, so the answer grew and shrank a line while it was written. Its end now starts at a multiple of 1,000 characters, as on the Mac. Test: TheEndOfAGrowingTextDoesNotMoveWithEveryLine. The line above the chat does not apply here: it is a grid row of single-line texts (the model's name does not wrap) with a sparkline of fixed width, so a narrow chat cuts it off at the right instead of making it taller. Not measured in a window beside the files panel.
+- Not needed: `d9f194c` (Qwen4 measured on the M4 Max: 65 tok/s in the benchmark, MTP slower on its Dutch story by 8% and faster on code and thinking, which agrees with `2acecad` here), `0afc0cf`, `e7689ff`, `37cfc43`, `f0dcfcc`, `9b012bd` (the Mac's release notes, numbers and zips). WinAIMagic takes 1.14.22 with this.
+- The open question about Looped-Qwen3.8 on Splash is not answered yet (`e7689ff`: it is for the M4 Max).
 
 ### Up to `51be8fb` (Mac 1.14.21): the Mac took over Qwen4 and 1.14.21
 

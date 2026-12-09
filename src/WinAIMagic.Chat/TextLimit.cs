@@ -25,13 +25,17 @@ internal static class TextLimit
 /// to lay out here too.</summary>
 public static class LongText
 {
-    /// <summary>A very long text as its start and its end, cut at line ends; null when it is short enough to show whole.</summary>
-    public static (string Head, int Hidden, string Tail)? Folded(string text, int above = 12_000, int keep = 4000)
+    /// <summary>A very long text as its start and its end, cut at line ends; null when it is short enough to show whole.
+    /// The end starts at a multiple of `step` characters: while the model writes, that start stays put for `step` characters. When
+    /// it moved with every character, a line left the top of the end each time one came at the bottom, and the answer grew and
+    /// shrank a line several times a second, which made the chat jump (the Mac's cde5e3c).</summary>
+    public static (string Head, int Hidden, string Tail)? Folded(string text, int above = 12_000, int keep = 4000, int step = 1000)
     {
         if (text.Length <= above) return null;
         var head = TextLimit.Prefix(text, keep);
         if (head.LastIndexOf('\n') is var nl and > 0) head = head[..nl];
-        var tail = TextLimit.Suffix(text, keep);
+        int start = (text.Length - keep + step - 1) / step * step;
+        var tail = TextLimit.Suffix(text, text.Length - start);
         if (tail.IndexOf('\n') is var first and >= 0) tail = tail[(first + 1)..];
         return (head, text.Length - head.Length - tail.Length, tail);
     }

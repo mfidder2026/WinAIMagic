@@ -232,8 +232,15 @@ public sealed class ChatClient(HttpClient? http = null)
         if (IsPending(approval)) Answer(approval, given.Allow, given.Always);
     }
 
-    /// <summary>Stops this conversation's run; the others go on.</summary>
+    /// <summary>Stops this conversation's run; the others go on. What the user typed meanwhile stays in Queued: the input field
+    /// takes it back.</summary>
     public void Stop(Guid conversation)
+    {
+        lock (sync) sendingNow.Remove(conversation);
+        Interrupt(conversation);
+    }
+
+    private void Interrupt(Guid conversation)
     {
         RunState? run;
         Approval? waiting;
@@ -244,6 +251,91 @@ public sealed class ChatClient(HttpClient? http = null)
         }
         run?.Cts.Cancel();
         if (waiting != null) Answer(waiting, false);
+    }
+
+    // MARK: - typing while the model works
+
+    /// <summary>A message the user typed while the model was at work.</summary>
+    public sealed record QueuedMessage(string Text, IReadOnlyList<Attachment> Attachments)
+    {
+        public Guid Id { get; } = Guid.NewGuid();
+    }
+
+    /// <summary>What the user typed while the model worked, as in Claude: it goes to the model with the next step (once the command
+    /// or file it works on now is done), or as the next question when the answer is done.</summary>
+    private readonly Dictionary<Guid, List<QueuedMessage>> queued = [];
+    /// <summary>Runs stopped by "Nu sturen": what waits goes as soon as they have stopped.</summary>
+    private readonly HashSet<Guid> sendingNow = [];
+
+    /// <summary>What waits for this conversation, oldest first.</summary>
+    public IReadOnlyList<QueuedMessage> Queued(Guid conversation) { lock (sync) return queued.TryGetValue(conversation, out var q) ? [.. q] : []; }
+
+    public void Queue(string text, IReadOnlyList<Attachment> attachments, Guid conversation)
+    {
+        lock (sync)
+        {
+            if (!queued.TryGetValue(conversation, out var q)) queued[conversation] = q = [];
+            q.Add(new QueuedMessage(text, [.. attachments]));
+        }
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>Everything waiting for a conversation, out of the queue.</summary>
+    public IReadOnlyList<QueuedMessage> TakeQueued(Guid conversation)
+    {
+        List<QueuedMessage>? q;
+        lock (sync) queued.Remove(conversation, out q);
+        if (q is { Count: > 0 }) StateChanged?.Invoke();
+        return q ?? [];
+    }
+
+    /// <summary>One waiting message out of the queue (back to the input field).</summary>
+    public QueuedMessage? Unqueue(Guid item, Guid conversation)
+    {
+        QueuedMessage? found;
+        lock (sync)
+        {
+            if (!queued.TryGetValue(conversation, out var q) || q.Find(m => m.Id == item) is not { } m) return null;
+            q.Remove(m);
+            if (q.Count == 0) queued.Remove(conversation);
+            found = m;
+        }
+        StateChanged?.Invoke();
+        return found;
+    }
+
+    /// <summary>"Nu sturen": the model stops where it is, and what waits goes at once.</summary>
+    public void SendNow(Guid conversation)
+    {
+        lock (sync)
+        {
+            if (!runs.ContainsKey(conversation) || !queued.TryGetValue(conversation, out var q) || q.Count == 0) return;
+            sendingNow.Add(conversation);
+        }
+        Interrupt(conversation);
+    }
+
+    /// <summary>Waiting messages as one question of the user (two questions in a row break the chat template of some models).</summary>
+    public static (string Text, List<Attachment> Attachments) Joined(IEnumerable<QueuedMessage> waiting)
+    {
+        var list = waiting.ToList();
+        return (string.Join("\n\n", list.Select(q => q.Text).Where(t => t.Length > 0)), [.. list.SelectMany(q => q.Attachments)]);
+    }
+
+    /// <summary>What the user typed meanwhile goes into the conversation as their question. False when nothing waits.</summary>
+    private bool DeliverQueued(Guid id, ConversationStore store)
+    {
+        var waiting = TakeQueued(id);
+        if (waiting.Count == 0) return false;
+        var (text, attachments) = Joined(waiting);
+        store.Update(id, c =>
+        {
+            // the app's own nudge just before it gives way: two questions in a row break some chat templates
+            if (c.Messages.Count > 0 && c.Messages[^1] is { Role: ChatRole.User, Automatic: true, Attachments.Count: 0 }) c.Messages.RemoveAt(c.Messages.Count - 1);
+            c.Messages.Add(new ChatMessage { Role = ChatRole.User, Text = text, Attachments = attachments });
+        });
+        Sent?.Invoke(id);
+        return true;
     }
 
     /// <summary>Stops every run.</summary>
@@ -290,6 +382,9 @@ public sealed class ChatClient(HttpClient? http = null)
             try
             {
                 await Run(id, store, baseUrl, owner, ct);
+                // typed while the last words were written: the next question, in the same run
+                while (!ct.IsCancellationRequested && DeliverQueued(id, store))
+                    await Run(id, store, baseUrl, owner, ct);
                 await Learn(id, store, baseUrl, ct);
             }
             // a stop can also surface as another error of the cancelled request (an IOException from the stream): never a red line
@@ -313,6 +408,14 @@ public sealed class ChatClient(HttpClient? http = null)
             StateChanged?.Invoke();
             store.Save();
             Finished?.Invoke(id);
+            // "Nu sturen": the model has stopped, what the user typed goes now
+            bool now;
+            lock (sync) now = sendingNow.Remove(id);
+            if (now)
+            {
+                var (text, attachments) = Joined(TakeQueued(id));
+                if (text.Length > 0 || attachments.Count > 0) Send(text, attachments, id, store, baseUrl);
+            }
         }
     }
 
@@ -344,6 +447,8 @@ public sealed class ChatClient(HttpClient? http = null)
         {
             for (int round = 0; round < rounds; round++)
             {
+                // typed by the user during the last step: the model reads it now, with that step's results
+                if (round > 0) DeliverQueued(id, store);
                 // the last round is complete here (its results, a picture it looked at): on disk before the next one starts
                 store.SaveOnTheWay();
                 if (store.Find(id)?.ContextTokens is { } used && used > ContextLimit * CompactAt && !TrimOldResults(id, store, used))
@@ -426,6 +531,8 @@ public sealed class ChatClient(HttpClient? http = null)
                         });
                         return;
                     }
+                    // the user said something meanwhile: that goes instead of the app's nudge
+                    if (DeliverQueued(id, store)) { nudges = 0; continue; }
                     if (nudges >= MaxNudges)
                     {
                         // it keeps stopping: say so, instead of just falling silent

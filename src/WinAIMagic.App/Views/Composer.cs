@@ -45,6 +45,12 @@ public sealed partial class Composer : Grid
     private readonly Button image, send, stop, mic;
     private readonly TeachingTip micProblem;
     private readonly TextBlock loading = Ui.Caption(L("Model laden, je vraag gaat daarna vanzelf"));
+    /// <summary>What the user typed while the model works: it waits here until the model takes it (ChatClient.Queued).</summary>
+    private readonly StackPanel waitingList = Ui.V(6);
+    private readonly Border waitingBox;
+    private string waitingShown = "";
+    /// <summary>The send button puts a message in the queue (the model works).</summary>
+    private bool sendQueues;
     /// <summary>A question sent while the model is not loaded: it loads first, and the question goes when it is there.</summary>
     private bool waitingForModel;
     /// <summary>The text before speaking started: what is heard comes after it.</summary>
@@ -133,9 +139,16 @@ public sealed partial class Composer : Grid
         });
         Children.Add(micProblem);
         var tools = Ui.H(6, image, think, web, Pair(folder, FolderMenu()), rights);
-        var sendHost = new Grid { Children = { send, stop } };
+        // while the model works both show: the arrow puts a message in the queue, the square stops
+        var sendHost = Ui.H(8, send, stop);
         loading.VerticalAlignment = VerticalAlignment.Center;
-        var content = Ui.V(8, thumbsHost, imageNote, box, Ui.Row("*,auto", 8, tools, Ui.H(8, loading, mic, sendHost)));
+        var sendNow = Ui.Btn(L("Nu sturen"), () => { if (conversation is { } id) app.Chat.SendNow(id); });
+        sendNow.Tip(L("Onderbreek het model en stuur dit meteen"));
+        waitingBox = Ui.Rounded(Theme.Solid(Colors.White, 0.05), 10,
+            Ui.V(6, waitingList, Ui.Row("*,auto", 8, Ui.Caption(L("Gaat naar het model zodra de huidige stap klaar is.")), sendNow)));
+        waitingBox.Padding = new Thickness(10);
+        waitingBox.Show(false);
+        var content = Ui.V(8, waitingBox, thumbsHost, imageNote, box, Ui.Row("*,auto", 8, tools, Ui.H(8, loading, mic, sendHost)));
 
         // a turning gradient edge while the model writes, a calm one otherwise: the storyboard only runs while it writes
         var rotate = new RotateTransform { CenterX = Ring / 2, CenterY = Ring / 2 };
@@ -200,8 +213,55 @@ public sealed partial class Composer : Grid
     /// <summary>The model is there, or can load for this question.</summary>
     private bool ModelThere => app.EngineState.IsRunning || app.EngineState.Status == Engine.EngineStatus.Starting || app.Host.CanStart;
 
-    private bool CanSend => ModelThere && !waitingForModel && !Working && (box.Text.Trim().Length > 0 || attachments.Count > 0)
+    private bool HasInput => box.Text.Trim().Length > 0 || attachments.Count > 0;
+
+    /// <summary>While the model works a message can be sent too: it waits (ChatClient.Queued) and goes with the next step.</summary>
+    private bool CanSend => (ModelThere || Working) && !waitingForModel && HasInput
         && (attachments.Count == 0 || app.Host.WhyNoImages == null);
+
+    /// <summary>The waiting messages above the field; and when the model stopped without taking them (Stop, an error), they go back
+    /// into the field, as in Claude.</summary>
+    private void ShowWaiting(bool working)
+    {
+        if (conversation is not { } id) return;
+        var queued = app.Chat.Queued(id);
+        if (!working && queued.Count > 0)
+        {
+            var (back, images) = ChatClient.Joined(app.Chat.TakeQueued(id));
+            PutBack(back, images);
+            queued = [];
+        }
+        var key = string.Join("|", queued.Select(q => q.Id));
+        if (key == waitingShown) return;
+        waitingShown = key;
+        waitingList.Children.Clear();
+        foreach (var q in queued)
+        {
+            var item = q.Id;
+            var close = ChatUi.Plain(Ui.Icon(Glyph.Close, 10, Theme.Secondary), () =>
+            {
+                if (app.Chat.Unqueue(item, id) is { } one) PutBack(one.Text, [.. one.Attachments]);
+            }, L("Terug naar het invoerveld"));
+            Automation.SetName(close, L("Terug naar het invoerveld"));
+            var text = new TextBlock
+            {
+                Text = q.Text.Length == 0 ? L("Afbeelding") : q.Text, FontSize = 13, TextWrapping = TextWrapping.Wrap, MaxLines = 3,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            waitingList.Children.Add(Ui.Row("auto,*,auto,auto", 8, Ui.Icon(Glyph.Clock, 12, Theme.Secondary), text,
+                q.Attachments.Count > 0 ? Ui.Icon(Glyph.Image, 12, Theme.Secondary) : null, close));
+        }
+        waitingBox.Show(queued.Count > 0);
+    }
+
+    private void PutBack(string back, List<Attachment> images)
+    {
+        if (back.Length == 0 && images.Count == 0) return;
+        box.Text = string.Join("\n\n", new[] { back, box.Text }.Where(t => t.Length > 0));
+        box.SelectionStart = box.Text.Length;
+        attachments.InsertRange(0, images);
+        ShowAttachments();
+    }
 
     /// <summary>The state of the buttons.</summary>
     public void Refresh()
@@ -243,8 +303,16 @@ public sealed partial class Composer : Grid
             : L("Inspreken (verstaan op deze pc)"));
         loading.Show(waitingForModel);
         bool working = Working;
-        send.Show(!working);
+        ShowWaiting(working);
+        send.Show(!working || HasInput);
         stop.Show(working);
+        if (working != sendQueues)
+        {
+            sendQueues = working;
+            var sendTip = working ? L("Zet klaar: gaat naar het model zodra de huidige stap klaar is") : L("Versturen");
+            send.Tip(sendTip);
+            Automation.SetName(send, sendTip);
+        }
         bool can = CanSend;
         if (send.IsEnabled != can) send.IsEnabled = can;
         if (working != busy)
@@ -259,7 +327,8 @@ public sealed partial class Composer : Grid
             else turn.Stop();
         }
         var model = app.ChatModel;
-        var hint = Speech.Shared.Listening ? L("Luisteren…") : Speech.Shared.Understanding ? L("Verstaan…") : L($"Vraag {model?.ShortName ?? "DeepSeek"} iets…");
+        var hint = Speech.Shared.Listening ? L("Luisteren…") : Speech.Shared.Understanding ? L("Verstaan…")
+            : working ? L("Stuur een aanvulling of correctie…") : L($"Vraag {model?.ShortName ?? "DeepSeek"} iets…");
         if (box.PlaceholderText != hint) box.PlaceholderText = hint;
     }
 
@@ -296,6 +365,16 @@ public sealed partial class Composer : Grid
     {
         if (Speech.Shared.Listening) Speech.Shared.StopListening();
         if (!CanSend || conversation is not { } id) return;
+        if (Working)
+        {
+            // the model is at work: this waits, and goes with its next step
+            app.Chat.Queue(box.Text.Trim(), [.. attachments], id);
+            box.Text = "";
+            attachments.Clear();
+            ShowAttachments();
+            Refresh();
+            return;
+        }
         if (!app.EngineState.IsRunning)
         {
             // load the model first; the question waits in the field and goes as soon as the model is there

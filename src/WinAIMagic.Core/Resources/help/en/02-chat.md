@@ -1,12 +1,18 @@
 ---
 title: Chat
 icon: Chat
-keywords: conversation question thinking temperature system prompt context summary go on image paste copy stop new conversation delete trash screenshot watch along error repeated stuck
+keywords: addition correction queue send now typing while conversation question thinking temperature system prompt context summary go on image paste copy stop new conversation delete trash screenshot watch along error repeated stuck
 ---
 ## Asking a question
 Type your question at the bottom and press **Enter**. **Shift+Enter** starts a new line. The answer appears while the model writes; **Stop** breaks it off.
 
 When no model runs yet, your question starts it by itself. Another model starts with one click: click the button with the model's name at the top and choose it, or press **Start this model** on its card under Models.
+
+## Typing while the model works
+While the model works you can still type, as in Claude. **Enter** (or the arrow) puts your message above the input field, with a clock. It goes to the model by itself as soon as the current step is done (the command or file it works on), so it reads your addition right with that result. When the model was only writing its answer, your message goes as the next question after it. Several messages go as one question.
+- **Send now** stops the model where it is and sends your message at once.
+- **✕** puts a message back in the input field. After **Stop** or an error, what waited comes back there too.
+- While the input field holds text, Enter and Esc do not answer an approval card: click **Allow** or **Deny**.
 
 ## Managing conversations
 - **New conversation**: **New conversation** at the top of the conversations in the sidebar, the pencil at the top, or Ctrl+N. There is no maximum; the list scrolls.

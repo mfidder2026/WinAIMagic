@@ -10,7 +10,8 @@ keywords: shortcut keyboard key F1
 | Shift+Enter | New line in your message |
 | Ctrl+V | Paste, also images and screenshots |
 | F1 | Help for the screen that is open |
-| Enter on an approval card | Allow |
-| Esc on an approval card | Deny |
+| Enter while the model works | Queue the message: it goes with the next step |
+| Enter on an approval card | Allow (not while the input field holds text) |
+| Esc on an approval card | Deny (not while the input field holds text) |
 
 Take a screenshot with Windows key+Shift+S, then paste it into the chat with Ctrl+V.

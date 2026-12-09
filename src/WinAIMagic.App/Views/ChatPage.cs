@@ -591,12 +591,15 @@ public sealed class ChatPage : IPage
             return;
         }
         if (approvalShown is not { } a) return;
+        // Enter and Escape answer the card only while nothing is typed below it: a message typed while the model waits (it goes
+        // with the next step) must not allow or refuse the step with its Enter (the Mac's 2f268fb)
+        if (Composer.HasDraft) return;
         if (e.Key == Windows.System.VirtualKey.Escape)
         {
             app.Chat.Answer(a, false);
             e.Handled = true;
         }
-        else if (e.Key == Windows.System.VirtualKey.Enter && !(Composer.TextFocused && Composer.HasDraft))
+        else if (e.Key == Windows.System.VirtualKey.Enter)
         {
             // the buttons on the card answer to Enter themselves
             if (Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot) is Button focused && approvalHost.Child is { } card && IsInside(focused, card) && focused.Content is not null && !IsAllow(focused)) return;

@@ -1,12 +1,18 @@
 ---
 title: Chatten
 icon: Chat
-keywords: gesprek vraag denken nadenken temperatuur systeemprompt context samenvatting ga door afbeelding plakken kopiëren stop nieuw gesprek verwijderen prullenbak schermafdruk screenshot meekijken fout foutmelding herhaald vastlopen
+keywords: aanvulling correctie wachtrij nu sturen typen terwijl gesprek vraag denken nadenken temperatuur systeemprompt context samenvatting ga door afbeelding plakken kopiëren stop nieuw gesprek verwijderen prullenbak schermafdruk screenshot meekijken fout foutmelding herhaald vastlopen
 ---
 ## Een vraag stellen
 Typ je vraag onderin en druk op **Enter**. Met **Shift+Enter** begin je een nieuwe regel. Het antwoord verschijnt terwijl het model schrijft; **Stop** breekt het af.
 
 Staat er nog geen model aan, dan start je vraag het vanzelf. Een ander model start je met één klik: klik op de knop met de modelnaam bovenaan en kies het, of druk op **Start dit model** op de kaart onder Modellen.
+
+## Typen terwijl het model werkt
+Werkt het model nog, dan kun je toch typen, zoals in Claude. **Enter** (of de pijl) zet je bericht klaar boven het invoerveld, met een klokje. Het gaat vanzelf naar het model zodra de huidige stap klaar is (het commando of bestand waar het mee bezig is), zodat het je aanvulling meteen bij die uitkomst leest. Was het model alleen nog zijn antwoord aan het schrijven, dan gaat je bericht daarna als volgende vraag. Meer berichten tegelijk gaan als één vraag.
+- **Nu sturen** stopt het model waar het is en stuurt je bericht meteen.
+- **✕** zet een bericht terug in het invoerveld. Na **Stop** of een fout komt wat wachtte daar ook terug.
+- Staat er tekst in het invoerveld, dan beantwoorden Enter en Esc een goedkeuringskaart niet: klik dan op **Toestaan** of **Weigeren**.
 
 ## Gesprekken beheren
 - **Nieuw gesprek**: **Nieuw gesprek** bovenaan de gesprekken in de zijbalk, het potlood bovenaan, of Ctrl+N. Er is geen maximum; de lijst scrolt.
