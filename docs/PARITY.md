@@ -1,4 +1,4 @@
-# Parity with MacAIMagic 1.14.22 (WinAIMagic 1.14.22)
+# Parity with MacAIMagic 1.14.22 (WinAIMagic 1.14.44)
 
 How this version relates to MacAIMagic at commit `9b012bd`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
 
@@ -66,6 +66,7 @@ The owner: with no NVIDIA pack installed, starting Qwen4 showed only "fout" afte
 - **Logboek** in the sidebar (its icon turns pink while an engine failed). **Nu**: what fails now with its reason and **Opnieuw**, an image or speech problem, a model that cannot start yet, and the engine the app chose (with **Naar Systeem** when the NVIDIA pack is missing). **Logbestanden**: engine.log, engine-fast.log, image.log, speech.log and crash.log, each a tab with its number of errors; a line per row with an icon per kind (`LogLine.Kind`: error, warning, command, the app's own, stack detail), errors on a red band; only errors and warnings at a click; copy, open the file, open the folder. `LogFollower` reads the end of a file and then only what is new, so a loading model's lines come in at the bottom; a file the engine writes anew starts again.
 - Tests: AWindowsCrashCodeIsSaidInWords, ALogLineHasAKind, TheLogFollowerReadsOnlyWhatIsNew, ACrashCodeIsSaidInWords (a fake engine exiting with 0xC0000135), WithoutTheNvidiaPackTheEngineSaysSo. UI check in a debug build with `--data`, sample logs and `--fake-state=failed`, seen as pictures: the pill, the Logboek page (the Nu card in pink with three problems, the tabs with their error counts, the lines with icons and bands), the chat's banner with the reason and the pink Logboek icon in the sidebar. Through UI Automation: the filter (13 lines to 6) and a line appended to engine.log appearing with the counts. Screen captures of the window came out black on this PC, so a debug build now draws itself to a PNG with `--shot=file.png[;seconds]` (RenderTargetBitmap; menus and tooltips are not in it). Not run on a PC with an NVIDIA card: the owner's real error is not known here.
 - For the Mac: the pill's `%@: fout` and a Logboek page would help there too; macOS has signals instead of these codes.
+- Built as WinAIMagic 1.14.44 (2026-12-14), on the owner's choice, before the Mac's work after `9b012bd` is taken over: the Mac was at 1.14.43 (the Studio with a team of agents, sharing with colleagues and VS Code, settings with a sidebar, a few chat points), so this side takes the next number. The marker stays at `9b012bd`; the next take-over starts there.
 
 ### Up to `9b012bd` (Mac 1.14.21 and 1.14.22): typing while the model works, a chat that does not jump
 
