@@ -30,6 +30,7 @@ public sealed class ChatPage : IPage
     /// <summary>Beside the chat, on the right: the working folder's files, turned on and off by filesToggle.</summary>
     private readonly Grid outer = new();
     private readonly FilesPanel files = new();
+    private readonly SlowdownBanner slowdown;
     private readonly ToggleButton filesToggle;
     private readonly FrameworkElement modelChip;
     private readonly ContextMeter meter;
@@ -43,6 +44,7 @@ public sealed class ChatPage : IPage
         MaxWidth = 860, Margin = new Thickness(24, 6, 24, 0),
     };
     private readonly Border otherBanner, noticeBanner;
+    private readonly StudioChatBar studio;
     private readonly TextBlock noticeText = Ui.Caption("", new SolidColorBrush(Theme.Amber), 13);
     private readonly Border approvalHost = new() { MaxWidth = 860, Margin = new Thickness(24, 4, 24, 0), Visibility = Visibility.Collapsed };
     private readonly Border gateBanner;
@@ -63,6 +65,7 @@ public sealed class ChatPage : IPage
 
     public FrameworkElement View => outer;
     public Composer Composer { get; }
+    public FilesPanel Files => files;
 
     public ChatPage(AppState app)
     {
@@ -73,7 +76,9 @@ public sealed class ChatPage : IPage
         // the bar on top
         folderChip = ChatUi.Plain(ChatUi.Capsule(Ui.H(6, Ui.Icon(Glyph.Folder, 13, new SolidColorBrush(Theme.Amber)), folderName)), OpenFolder, L("Werkmap van dit gesprek: klik om hem in de Verkenner te openen"));
         folderChip.CornerRadius = new CornerRadius(14);
-        folderName.MaxWidth = 380;
+        folderName.TextTrimming = TextTrimming.CharacterEllipsis;
+        // beside the file panel the bar is narrow: the path gives way before the meter falls off
+        root.SizeChanged += (_, e) => folderName.MaxWidth = Math.Clamp(e.NewSize.Width - 480, 40, 380);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(folderChip, L("Werkmap"));
         meter = new ContextMeter(app);
         modelChip = ChatUi.Capsule(Ui.H(6, modelDot, modelName));
@@ -92,7 +97,9 @@ public sealed class ChatPage : IPage
         var top = Ui.Row("auto,auto,auto,*,auto,auto,auto", 12, modelChip, folderChip, filesToggle, null, meter, spark, speed);
         top.Padding = new Thickness(20, 4, 20, 8);
         spark.VerticalAlignment = VerticalAlignment.Center;
-        root.Children.Add(top.At(0));
+        // a conversation of the Studio says so above it
+        studio = new StudioChatBar(app);
+        root.Children.Add(Ui.V(0, top, studio).At(0));
 
         // the messages
         list = new VirtualList(Build, Estimate, 20) { MaxWidth = 860, Margin = new Thickness(24, 12, 24, 20), Shifted = Shift, StickToEnd = true };
@@ -108,7 +115,8 @@ public sealed class ChatPage : IPage
         noticeBanner = Banner(noticeText, Theme.Amber);
         otherBanner = Banner(Ui.H(8, Ui.Icon(Glyph.Clock, 13, new SolidColorBrush(Theme.Amber)), Ui.Caption(L("De engine werkt aan een ander verzoek (bijvoorbeeld via de API). Een nieuw bericht wacht tot dat klaar is."), new SolidColorBrush(Theme.Amber), 13)), Theme.Amber);
         root.Children.Add(noticeBanner.At(2));
-        root.Children.Add(otherBanner.At(3));
+        slowdown = new SlowdownBanner(app);
+        root.Children.Add(Ui.V(0, slowdown, otherBanner).At(3));
         // this conversation waits while the model writes for another one of ours (a task, another chat)
         gateBanner = Banner(Ui.Row("auto,*", 8, Ui.Icon(Glyph.Hourglass, 13, new SolidColorBrush(Theme.Amber)), gateText), Theme.Amber);
         root.Children.Add(gateBanner.At(4));
@@ -216,7 +224,7 @@ public sealed class ChatPage : IPage
 
     private RowMemory Memory(Guid id)
     {
-        if (!memory.TryGetValue(id, out var m)) memory[id] = m = new RowMemory();
+        if (!memory.TryGetValue(id, out var m)) memory[id] = m = new RowMemory { Files = shown is { } c ? new FileRestorer(app, c) : null };
         return m;
     }
 
@@ -270,6 +278,28 @@ public sealed class ChatPage : IPage
         });
     }
 
+    /// <summary>From a search result: the row of that message at the top of the view. The heights above it are guesses until its
+    /// neighbours exist, so it aims again when they are known.</summary>
+    private async Task GoToMessage(Guid message)
+    {
+        app.GoTo = null;
+        if (visible.Values.FirstOrDefault(i => i.Contains(message)) is not { } row) return;   // a hit in the title: the end, as always
+        var conversation = shown;
+        SetPinned(false);
+        for (int tries = 0, still = 0; tries < 20 && still < 3 && shown == conversation; tries++)
+        {
+            double to = Math.Min(Math.Max(list.OffsetOf(row.Id), 0), scroller.ScrollableHeight);
+            still = Math.Abs(scroller.VerticalOffset - to) < 1.5 ? still + 1 : 0;
+            if (still == 0)
+            {
+                scroller.ChangeView(null, to, null, true);
+                lastOffset = to;
+            }
+            await Task.Delay(50);
+        }
+        SetPinned(scroller.ScrollableHeight - scroller.VerticalOffset <= 24);
+    }
+
     private void Shift(double by)
     {
         if (!pinned) scroller.ChangeView(null, scroller.VerticalOffset + by, null, true);
@@ -296,6 +326,7 @@ public sealed class ChatPage : IPage
         empty.Show(!has);
         scroller.Show(has);
         if (has) UpdateList(c!);
+        if (has && app.GoTo is { } goTo && goTo.Conversation == c!.Id) _ = GoToMessage(goTo.Message);
         else emptyTitle.SetIfChanged(app.Host.SelectedModel?.Name ?? "WinAIMagic");
 
         var model = app.ChatModel;
@@ -322,8 +353,10 @@ public sealed class ChatPage : IPage
         files.SetFolder(showFiles ? c!.Workspace : null);
         files.Show(showFiles);
         meter.Update(c);
+        studio.Update(c);
         UpdateSpeed();
         UpdateEngineBanner();
+        slowdown.Update();
         otherBanner.Show(app.EngineState.IsRunning && app.Host.Metrics.EngineBusy && !app.Chat.Busy);
         UpdateGate(c);
         UpdateSteps(c);

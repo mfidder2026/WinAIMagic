@@ -178,6 +178,7 @@ public sealed class HelpPage : IPage
         "Tasks" => Glyph.Tasks,
         "Send" => Glyph.Send,
         "Robot" => Glyph.Robot,
+        "Share" => Glyph.Share,
         _ => Glyph.Help,
     };
 }

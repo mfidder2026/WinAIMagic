@@ -22,6 +22,7 @@ WinAIMagic is the Windows version of [MacAIMagic](https://github.com/mfidder2026
 
 - **Chat** with thinking off, low, normal or high, one card per answer with its thinking, text and steps in the order they came, images, web search, and a context meter that summarizes before the model runs out of room. Images have been run on GLM and Qwen3.6; DeepSeek and MiniMax are wired but not yet run with a real image, and each model fetches its image files separately (about 1 to 1.7 GB).
 - **Work in a folder.** The model reads and writes files and runs commands there, with your approval per kind of action (read, write, run). It keeps a step list above the input field, keeps going until the job is done, and remembers what it learned. With a model that sees images it checks a program with a window itself, by looking at a screenshot (view_image).
+- **Commands behind a fence, and files you can put back.** What the model starts can change files only in the work folder and in a temporary folder of the app; Windows itself guards that. Reading and the internet cannot be closed off this way: the app refuses a command that names a place with keys, passwords, browser profiles or mail, but a script can get around that. Under an answer stands what it changed in the folder, with a button to put a file, or everything, back.
 - **Documents.** Turn notes and attachments into a Word file in your own house style, section by section, with sources. You review the draft before the `.docx` is written.
 - **Images.** Make images from a description, on your own PC.
 - **Compare** models with the same measurement on your own PC, and export the results.
@@ -34,6 +35,9 @@ WinAIMagic is the Windows version of [MacAIMagic](https://github.com/mfidder2026
 - **The app knows itself.** Ask in the chat for what you want done in WinAIMagic ("download the model that suits this PC", "turn thinking off", "make a skill for C64 assembler", "make an image of ...") and the model does it after your approval on a card. It reads the app's own help and state for that. Its own rights, API keys and the server address it cannot change.
 - **Connectors (MCP).** Tools of other programs and services, in the mcpServers format of Claude Desktop: Files, Fetch web and GitHub ready to add, your own, or imported from Claude Desktop and Claude Code. The model loads a connector only when it needs it; read-only tools run, others ask first per connector. Online services log in with OAuth in your own browser, and tokens go into the Windows Credential Manager.
 - **Tasks and heartbeat.** The model runs a task at a set moment (once, daily or weekdays, weekly, every few hours), planned on the Tasks page or by asking in a chat, each run a conversation of its own with a Windows notification. A heartbeat now and then goes through a checklist and only speaks up when there is something (off by default). With tasks or a heartbeat on, closing the window keeps the app in the notification area; it can start with Windows.
+- **Search and memory.** Search all conversations from the sidebar (Ctrl+Shift+F), in titles, questions and answers. A memory across conversations is off until you switch it on; what the model remembers is one readable file per thing, which you can change or let it forget.
+- **Sharing (off by default).** Colleagues use the model on your PC from their browser: a chat page of your own name and logo, with an access code, web search and the folders you share, where they approve every change themselves. VS Code and other programs use the same code at `/v1`. Your own phone sees all your conversations, over Tailscale or your own Wi-Fi, once you pair it with a QR code.
+- **Studio: a team of agents.** A director hands out one project to a designer, a programmer, an artist, a tester and a reviewer. They work at the same time in the project folder, each on their own files, and the page shows what everyone does, which checks passed, the lessons and the rounds in git. See [below](#studio-a-team-of-agents).
 - **Conversations at once.** Each conversation has its own run, approval card and stop button; they take turns for the model. Larger work shows a step list above the input field.
 - **Typing while the model works** (as in Claude): Enter puts the message above the input field, and it goes to the model as soon as the current step is done, or as the next question when the answer is done. **Nu sturen** stops the model and sends it at once; ✕ or Stop puts it back in the input field.
 - **Telegram.** Talk with the model on your PC through a Telegram bot of your own, also when you are away: pair your account with a code, approve changes with buttons, and get task results there. The token goes into the Windows Credential Manager; the model stays on the PC, the messages go through Telegram.
@@ -175,19 +179,34 @@ Beside what it holds of its own, the engine reads the model files from disk; 512
 | Qwen3.6-35B-A3B Q4 | 22 GB | Qwen community licence, shown before download |
 | Qwen3.6-35B-A3B Heretic Q4 (Qwen3.6 without refusals) | 21 GB | Qwen community licence, shown before download |
 | Qwen4-35B-A3B Q4 | 36 GB (25 GB in memory) | Apache 2.0 |
+| Qwen4-35B-A3B IQ4_XS (the same model, smaller, for a PC with little memory) | 32 GB (21 GB in memory) | Apache 2.0 |
+| Qwen3-Coder-Next Q4 (80B, made for programming with tools, does not think) | 48 GB | Apache 2.0 |
 | GLM-5.3-Flash Compact 24 | 95 GB | MIT |
 | MiniMax-M3.1-Flash Compact | 93 GB | MiniMax community licence, shown before download |
 | GLM-5.3-Flash Compact | 109 GB | MIT |
 | Qwen3.8-Flash-Next Q4 | 111 GB | Qwen community licence, shown before download |
 | GLM-5.3-Flash Q4 | 200 GB | MIT |
 | DeepSeek-V4.1-Flash Compact | 277 GB | MIT |
+| DeepSeek-V4.1-Flash-1214 Compact (after DeepSeek's December 2026 update) | 233 GB | MIT |
 | DeepSeek-V4.1-Flash Q4 | 459 GB | MIT |
 
 Read the model licences before using a model commercially. Only Ling, Ministral, Inkling-2-Mini, Qwen3.6 and GLM-5.3-Flash Compact 24 have been run on the test PC so far, and Qwen4-35B-A3B on the processor of a PC without an NVIDIA card.
 
+## Studio: a team of agents
+
+**Studio** in the sidebar gives one project (a game, a website, a program) to a small development team. Choose a folder, describe what it should become and press **Start the studio**.
+
+- **Roles.** The director divides the work and writes no code itself; the designer writes DESIGN.md with a numbered list of checks; the programmer builds; graphics and sound, the tester and the reviewer do the rest. Each role is a text file you can change (**Edit roles…**), and you can add your own.
+- **Several agents at once** on the chat's model (2 to 6), each with its share of the context. The model has to fit in VRAM and RAM completely: one that streams from the SSD or runs on the main engine does the team's work one by one. Computed, not measured: Qwen4-35B-A3B gives four agents about 61,000 tokens each on a 16 GB card.
+- **A second model** beside it, on an engine of its own, for the design and the review: it makes other mistakes than the team. On the card when it fits there, else on the processor. Only models that still fit are offered.
+- **Learning and checking.** Every mistake becomes a line in LESSONS.md that the next agent gets with its task. The app itself runs the project's fixed check after every agent that changed something. A hard step can be tried by two or three agents, each in a git worktree of its own; the best one stays.
+- **Unattended.** With **Agents work in the project folder without asking** the team works on while you are away, inside that folder. What you forbid stays forbidden. You steer it in the director's conversation, or in `WINAIMAGIC.md` in the project folder.
+
+The team, its tools and its screens were tested here with a stand-in for the model, and three agents ran at once on a real small one (Ling-3.0-tiny, on the processor), which is too small to finish such work. The Mac made whole games with the same team. How well one does on a PC with a video card has not been measured.
+
 ## Privacy
 
-Only web search, model downloads and connectors on the internet you add yourself go out, and web search can be turned off. There is no telemetry and no update check.
+Only web search, model downloads and connectors on the internet you add yourself go out, and web search can be turned off. There is no telemetry and no update check. With sharing on, the app listens on your own network, without encryption, so use it on a network you trust; it is off until you switch it on.
 
 ## Build from source
 

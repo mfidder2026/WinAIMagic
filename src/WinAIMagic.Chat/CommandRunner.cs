@@ -4,8 +4,16 @@ using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
+using WinAIMagic.Core.Support;
 
 namespace WinAIMagic.Chat;
+
+/// <summary>The conversation a command of the model is for, and whether that is a task of the Studio.</summary>
+internal sealed record CommandOwner(Guid? Conversation, bool Studio)
+{
+    /// <summary>Of the run this code works for.</summary>
+    public static CommandOwner Current => new(ChatClient.RunConversation, ChatClient.RunStudio != null);
+}
 
 /// <summary>Runs one PowerShell command in its own Job Object. The wait is for the shell, not for the pipe: a program the
 /// command left running may hold the pipe open for hours, and the time-out and the result must not depend on that.</summary>
@@ -37,20 +45,27 @@ internal static class CommandRunner
     }
 
     /// <summary>UTF-8 in and out on both PowerShells, then the command, then the exit code of what ran last.</summary>
-    private static string Script(string command) =>
+    private static string Script(string command, bool fenced) =>
         "try { $__utf8 = New-Object System.Text.UTF8Encoding $false; [Console]::OutputEncoding = $__utf8; $OutputEncoding = $__utf8 } catch { }\n"
         + "$PSDefaultParameterValues['*:Encoding'] = 'utf8'; $env:PYTHONIOENCODING = 'utf-8'\n"
-        + command + "\n"
+        + (fenced ? SandboxOpener.Script : "") + command + "\n"
         + "if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }\nexit 0\n";
 
-    public static async Task<string> RunAsync(string command, string folder, int timeout, CancellationToken ct)
+    /// <summary>`owner`: of a command the model wrote for a work folder (run_command, the Studio's check). It runs behind the fence when the user
+    /// has that on, and what it leaves running is remembered. Without one: a plan the user approved, or the app's own command.</summary>
+    public static async Task<string> RunAsync(string command, string folder, int timeout, CancellationToken ct, CommandOwner? owner = null)
     {
+        bool fenced = owner != null && Settings.Shared.SandboxCommands;
+        if (fenced && SecretNames.In(command) is { } secret) return SecretNames.Refused(secret) + "\n[exit code 1]";
+        CommandSandbox.Fence? fence = null;
+        string? open = null;
+        if (fenced) (fence, open) = await Task.Run(() => CommandSandbox.Enter(folder), CancellationToken.None).ConfigureAwait(false);
         // a file, so the length of a command has no limit and errors stay plain text (-EncodedCommand reports them as XML)
         var script = Path.Combine(Path.GetTempPath(), "winaimagic-" + Guid.NewGuid().ToString("N") + ".ps1");
         try
         {
-            await File.WriteAllTextAsync(script, Script(command), new UTF8Encoding(true), CancellationToken.None).ConfigureAwait(false);
-            return await RunScriptAsync(script, folder, timeout, ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(script, Script(command, fence != null), new UTF8Encoding(true), CancellationToken.None).ConfigureAwait(false);
+            return await RunScriptAsync(script, folder, timeout, owner, fence, open, ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is Win32Exception or IOException or UnauthorizedAccessException or TimeoutException)
         {
@@ -58,25 +73,27 @@ internal static class CommandRunner
         }
         finally
         {
+            if (fence != null) await Task.Run(fence.Dispose, CancellationToken.None).ConfigureAwait(false);
             try { File.Delete(script); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
 
-    private static async Task<string> RunScriptAsync(string script, string folder, int timeout, CancellationToken ct)
+    private static async Task<string> RunScriptAsync(string script, string folder, int timeout, CommandOwner? owner, CommandSandbox.Fence? fence, string? open, CancellationToken ct)
     {
         var name = "winaimagic-" + Guid.NewGuid().ToString("N");
         using var pipe = new NamedPipeServerStream(name, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
-        using var job = new KillOnCloseJob();
-        IntPtr process;
-        using (var write = new NamedPipeClientStream(".", name, PipeDirection.Out, PipeOptions.None, TokenImpersonationLevel.Anonymous, HandleInheritability.Inheritable))
-        {
-            var connected = pipe.WaitForConnectionAsync(CancellationToken.None);
-            write.Connect(5000);
-            await connected.ConfigureAwait(false);
-            process = Start($"\"{Shell}\" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script}\"", folder, write.SafePipeHandle, job);
-        }
+        var job = new KillOnCloseJob();
+        bool kept = false;
+        IntPtr process = IntPtr.Zero;
         try
         {
+            using (var write = new NamedPipeClientStream(".", name, PipeDirection.Out, PipeOptions.None, TokenImpersonationLevel.Anonymous, HandleInheritability.Inheritable))
+            {
+                var connected = pipe.WaitForConnectionAsync(CancellationToken.None);
+                write.Connect(5000);
+                await connected.ConfigureAwait(false);
+                process = Start($"\"{Shell}\" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script}\"", folder, write.SafePipeHandle, job, fence);
+            }
             using var stopReading = new CancellationTokenSource();
             var output = new MemoryStream();
             var reader = ReadAsync(pipe, output, stopReading.Token);
@@ -87,6 +104,7 @@ internal static class CommandRunner
             {
                 if (ct.IsCancellationRequested) { stopped = true; break; }
                 if (DateTime.UtcNow > deadline) { timedOut = true; break; }
+                fence?.Opener.Poll();
                 await Task.Delay(50, CancellationToken.None).ConfigureAwait(false);
             }
             if (stopped || timedOut)
@@ -94,7 +112,18 @@ internal static class CommandRunner
                 job.Terminate();
                 WaitForSingleObject(process, 5000);
             }
-            else job.Release();   // what it started on purpose goes on, also after this job's handle is gone
+            string? running = null;
+            if (!stopped && !timedOut)
+            {
+                // what it started on purpose goes on, also after this job's handle is gone
+                if (owner == null) job.Release();
+                else if (BackgroundPrograms.Register(job, owner, fence) is { } names)
+                {
+                    kept = true;
+                    if (names.Count > 0) running = "\n" + BackgroundPrograms.Note(names, owner.Studio);
+                }
+            }
+            var switchedOff = fence == null ? null : await Task.Run(fence.Leave, CancellationToken.None).ConfigureAwait(false);
 
             await Task.WhenAny(reader, Task.Delay(DrainTime, CancellationToken.None)).ConfigureAwait(false);
             stopReading.Cancel();
@@ -105,13 +134,19 @@ internal static class CommandRunner
             if (text.Length > 30_000)
                 text = TextLimit.Prefix(text, 12_000) + $"\n… ({text.Length - 24_000} characters cut) …\n" + TextLimit.Suffix(text, 12_000);
             var status = stopped ? "stopped by the user" : timedOut ? $"stopped after {timeout} s (timeout)" : $"exit code {unchecked((int)code)}";
-            return (text.Length == 0 ? "(no output)" : text) + $"\n[{status}]";
+            // the status stays last: the Studio's check and the system tools read it there
+            // (PowerShell goes on after an error, and then ends with 0)
+            var note = fence == null || stopped || timedOut || code == 0 && !text.Contains("PermissionDenied: (") ? null : CommandSandbox.Note(text);
+            return (text.Length == 0 ? "(no output)" : text) + running + Line(open == null ? null : $"[ran without the fence: {open}]") + Line(note) + Line(switchedOff) + $"\n[{status}]";
         }
         finally
         {
-            CloseHandle(process);
+            if (process != IntPtr.Zero) CloseHandle(process);
+            if (!kept) job.Dispose();
         }
     }
+
+    private static string Line(string? note) => note == null ? "" : "\n" + note;
 
     private static async Task ReadAsync(Stream pipe, MemoryStream output, CancellationToken stop)
     {
@@ -132,7 +167,7 @@ internal static class CommandRunner
     /// <summary>Starts the shell inside the job from its first instruction (suspended until it is in: a job given as a
     /// start attribute fails on a pwsh from the Store), with only these handles inherited: another inheritable handle
     /// of the app (an engine's pipe) would stay open as long as a program started here runs.</summary>
-    private static IntPtr Start(string commandLine, string folder, SafePipeHandle output, KillOnCloseJob job)
+    private static IntPtr Start(string commandLine, string folder, SafePipeHandle output, KillOnCloseJob job, CommandSandbox.Fence? fence)
     {
         using var nul = File.OpenHandle("NUL", FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         var self = GetCurrentProcess();
@@ -161,8 +196,26 @@ internal static class CommandRunner
                     },
                     lpAttributeList = attributes,
                 };
-                if (!CreateProcess(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true, CreateNoWindow | ExtendedStartupInfoPresent | CreateSuspended, IntPtr.Zero, folder, ref info, out var created))
-                    throw new Win32Exception();
+                const uint how = CreateNoWindow | ExtendedStartupInfoPresent | CreateSuspended;
+                ProcessInformation created;
+                if (fence == null)
+                {
+                    if (!CreateProcess(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true, how, IntPtr.Zero, folder, ref info, out created)) throw new Win32Exception();
+                }
+                else
+                {
+                    var token = IntegrityLabel.Token();
+                    var variables = Marshal.StringToHGlobalUni(fence.Variables());
+                    try
+                    {
+                        if (!CreateProcessAsUser(token, null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true, how | CreateUnicodeEnvironment, variables, folder, ref info, out created)) throw new Win32Exception();
+                    }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(variables);
+                        CloseHandle(token);
+                    }
+                }
                 try
                 {
                     job.Assign(created.hProcess);
@@ -189,7 +242,7 @@ internal static class CommandRunner
     }
 
     private const int StartfUseStdHandles = 0x100;
-    private const uint CreateNoWindow = 0x08000000, ExtendedStartupInfoPresent = 0x00080000, CreateSuspended = 4, DuplicateSameAccess = 2;
+    private const uint CreateNoWindow = 0x08000000, ExtendedStartupInfoPresent = 0x00080000, CreateSuspended = 4, CreateUnicodeEnvironment = 0x400, DuplicateSameAccess = 2;
     private static readonly IntPtr AttributeHandleList = 0x20002;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -218,6 +271,9 @@ internal static class CommandRunner
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "CreateProcessW")]
     private static extern bool CreateProcess(string? application, StringBuilder commandLine, IntPtr processAttributes, IntPtr threadAttributes, bool inheritHandles,
+        uint flags, IntPtr environment, string? directory, ref StartupInfoEx info, out ProcessInformation created);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "CreateProcessAsUserW")]
+    private static extern bool CreateProcessAsUser(IntPtr token, string? application, StringBuilder commandLine, IntPtr processAttributes, IntPtr threadAttributes, bool inheritHandles,
         uint flags, IntPtr environment, string? directory, ref StartupInfoEx info, out ProcessInformation created);
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);

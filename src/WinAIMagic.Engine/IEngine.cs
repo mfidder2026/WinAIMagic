@@ -34,6 +34,8 @@ public sealed record EngineActivity
     public double? TokS { get; init; }
     /// <summary>Tokens written in the current answer, when it gives that instead.</summary>
     public int? Decoded { get; init; }
+    /// <summary>The same per slot that writes, when the engine writes several answers at once (the Studio's agents).</summary>
+    public IReadOnlyDictionary<int, int>? Slots { get; init; }
     /// <summary>The real division over the tiers, from the main engine: the share of experts found in VRAM (0..1).</summary>
     public double? VramHit { get; init; }
     public double? GpuTemperature { get; init; }
@@ -47,6 +49,8 @@ public sealed record EngineStart(ModelInfo Model, IReadOnlyList<string> Shards, 
     public string? VisionVocab { get; init; }
     public string? Draft { get; init; }
     public string? Rpc { get; init; }
+    /// <summary>Answers the engine writes at once: 1, or one per agent of the Studio. The second engine only.</summary>
+    public int Parallel { get; init; } = 1;
 }
 
 /// <summary>One of the two engines. State and log change on background threads; the UI marshals the events itself.</summary>
@@ -115,6 +119,9 @@ public abstract class EngineBase : IEngine
     public event Action<EngineState>? StateChanged;
     public event Action? Changed;
     public ModelInfo? Model { get; private set; }
+    /// <summary>The process and the plan it was started with, for what slows it down (SlowdownReader).</summary>
+    public int? ProcessId { get { lock (gate) return process?.Pid; } }
+    public MemoryPlan? Plan { get; private set; }
     /// <summary>How far loading (while Starting) or unloading (while Stopping) is, 0..1: what the engine reports, or the clock
     /// against the time it took last time when that is further (LoadClock).</summary>
     public double LoadProgress => state.Status switch
@@ -139,6 +146,7 @@ public abstract class EngineBase : IEngine
             if (state == value) return;
             Timed(state.Status, value.Status);
             state = value;
+            if (value.Status == EngineStatus.Failed) AppLog.Error(Path.GetFileNameWithoutExtension(logFile), value.Message);
             StateChanged?.Invoke(value);
             Changed?.Invoke();
         }
@@ -172,11 +180,12 @@ public abstract class EngineBase : IEngine
 
     /// <summary>The engine's address. A typed address that makes no URI ("::1", "my pc", "localhost:") stopped the app
     /// (Settings sets it per keystroke, and the speed gauge reads it every half second); it falls back to this PC. An IPv6
-    /// address gets its brackets, and 0.0.0.0 (listen on all) is reached at this PC's own address.</summary>
+    /// address gets its brackets, and an address to listen on ("0.0.0.0", "::", "*") is reached at this PC's own.</summary>
     public static Uri Url(string host, int port)
     {
         var h = host.Trim();
-        if (h == "0.0.0.0") h = "127.0.0.1";
+        if (h is "" or "0.0.0.0" or "*") h = "127.0.0.1";
+        if (h is "::" or "[::]") h = "::1";
         if (h.Contains(':') && !h.StartsWith('[')) h = "[" + h + "]";
         return Uri.TryCreate($"http://{h}:{port}", UriKind.Absolute, out var u) && u.Host.Length > 0 && u.Port == port
             ? u : new Uri($"http://127.0.0.1:{port}");
@@ -227,9 +236,40 @@ public abstract class EngineBase : IEngine
     internal string? ExecutableOverride { get; set; }
     internal IReadOnlyList<string>? ArgumentsOverride { get; set; }
 
+    /// <summary>How the engine was started last: to start it the same way after its GPU backend broke, and for how many answers
+    /// it writes at once.</summary>
+    public EngineStart? LastStart { get; private set; }
+
+    private bool restartAfterStop;
+    private readonly List<DateTime> restarts = new();
+
+    /// <summary>The engine cannot compute any more while its process lives on: every request after it fails. It is stopped and
+    /// started again the same way, at most three times an hour, so a model that never fits does not loop.</summary>
+    protected void RestartBroken()
+    {
+        if (state.Status != EngineStatus.Running || stopRequested || restartAfterStop || LastStart == null) return;
+        restarts.RemoveAll(t => (DateTime.UtcNow - t).TotalHours >= 1);
+        restarts.Add(DateTime.UtcNow);
+        if (restarts.Count > 3)
+        {
+            WriteLog("WinAIMagic: de videokaart rekende opnieuw niet verder; de engine wordt niet nog eens gestart");
+            return;
+        }
+        const string why = "de videokaart rekent niet meer; de engine start opnieuw";
+        WriteLog("WinAIMagic: " + why);
+        AppLog.Error(Path.GetFileNameWithoutExtension(logFile), why);
+        ChildProcess? p;
+        lock (gate) p = process;
+        if (p == null) return;
+        restartAfterStop = true;
+        // off this thread: it reads the engine's output
+        Task.Run(() => StopNow(p));
+    }
+
     public void Start(EngineStart s)
     {
         lock (gate) { if (process != null) return; }
+        LastStart = s;
         if (Missing(s) is { } why)
         {
             State = EngineState.Failed(why);
@@ -245,12 +285,15 @@ public abstract class EngineBase : IEngine
             OnExit = Terminated,
         };
         Model = s.Model;
+        Plan = s.Plan;
         startedWithVision = s.Vision != null;
         reportedVision = null;
         stopRequested = false;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(logFile)!);
+            // a failure is still there to read after a new start
+            AppLog.KeepPrevious(logFile);
             log = new StreamWriter(new FileStream(logFile, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete), new UTF8Encoding(false)) { AutoFlush = true };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log = null; }
@@ -308,6 +351,7 @@ public abstract class EngineBase : IEngine
 
     public void Stop()
     {
+        restartAfterStop = false;
         healthCts?.Cancel();
         ChildProcess? p;
         lock (gate) p = process;
@@ -403,6 +447,13 @@ public abstract class EngineBase : IEngine
         CleanUp();
         lock (gate) process = null;
         OnStopped();
+        if (restartAfterStop && LastStart is { } again)
+        {
+            restartAfterStop = false;
+            State = EngineState.Stopped;
+            Start(again);
+            return;
+        }
         // 0: clean exit, 2 / 15: our break or terminate; 130 and STATUS_CONTROL_C_EXIT: how a break ends a process on Windows
         if (stopRequested || code is 0 or 2 or 15 or 130 or unchecked((int)0xC000013A))
         {

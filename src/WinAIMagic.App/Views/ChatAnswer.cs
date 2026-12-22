@@ -33,6 +33,7 @@ public sealed partial class AnswerRow : Grid
     /// <summary>Beside the spinner: what the model prepares (a file, a command), or "Bezig…".</summary>
     private readonly TextBlock busyText = Ui.Label("", 13, Theme.Secondary);
     private readonly StackPanel busyRow;
+    private readonly ChangesCard changes;
     private readonly Border sources = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock stats = Ui.Label("", 12, Theme.Tertiary);
     private readonly Button copy, speak;
@@ -80,9 +81,10 @@ public sealed partial class AnswerRow : Grid
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(speak, L("Lees voor"));
         statsRow = Ui.H(10, stats, copy, speak);
 
+        changes = new ChangesCard(memory);
         card = new Border
         {
-            Child = Ui.V(10, parts, busyRow, sources, statsRow), Padding = new Thickness(16), CornerRadius = new CornerRadius(18), HorizontalAlignment = HorizontalAlignment.Left,
+            Child = Ui.V(10, parts, busyRow, changes, sources, statsRow), Padding = new Thickness(16), CornerRadius = new CornerRadius(18), HorizontalAlignment = HorizontalAlignment.Left,
             Background = Theme.Solid(Colors.White, 0.05), BorderBrush = Theme.Solid(Colors.White, 0.07), BorderThickness = new Thickness(1),
         };
         Grid.SetColumn(card, 1);
@@ -175,6 +177,8 @@ public sealed partial class AnswerRow : Grid
         if (spin) busyText.SetIfChanged(preparing ? last.Preparing! : L("Bezig…"));
 
         var answer = rounds.LastOrDefault(m => m.Role == ChatRole.Assistant);
+        if (memory.Files is { } files && answer != null) files.Answer = answer.Id;
+        changes.Update(streaming ? [] : [.. rounds.SelectMany(m => m.Activities)]);
         UpdateSources(answer?.Sources ?? []);
         statsRow.Show(answer?.TokensPerSecond != null && !streaming);
         if (answer?.TokensPerSecond is { } tps && !streaming)

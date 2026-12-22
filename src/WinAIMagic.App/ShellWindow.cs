@@ -75,7 +75,7 @@ public sealed partial class ShellWindow : Window
         app.PropertyChanged += OnApp;
         Tray = new TrayIcon(WinRT.Interop.WindowNative.GetWindowHandle(this), icon) { Activated = ShowFromTray, Menu = TrayMenu };
         Activated += (_, e) => app.WindowActive = e.WindowActivationState != WindowActivationState.Deactivated && AppWindow.IsVisible;
-        // with tasks or a heartbeat on, closing the window leaves the app in the notification area; without, it quits as before
+        // with tasks, a heartbeat or sharing on, closing the window leaves the app in the notification area; without, it quits as before
         AppWindow.Closing += (_, e) =>
         {
             if (quitting || !app.HasBackgroundWork || !Settings.Shared.StayInTray) return;
@@ -137,6 +137,9 @@ public sealed partial class ShellWindow : Window
         var f1 = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.F1 };
         f1.Invoked += (_, e) => { app.OpenHelpHere(); e.Handled = true; };
         root.KeyboardAccelerators.Add(f1);
+        var find = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.F, Modifiers = Windows.System.VirtualKeyModifiers.Control | Windows.System.VirtualKeyModifiers.Shift };
+        find.Invoked += (_, e) => { app.AskSearch(); e.Handled = true; };
+        root.KeyboardAccelerators.Add(find);
         return root;
     }
 
@@ -185,6 +188,7 @@ public sealed partial class ShellWindow : Window
                 PaneKind.Help => new HelpPage(app),
                 PaneKind.Log => new LogPage(app),
                 PaneKind.Tasks => new TasksPage(app),
+                PaneKind.Studio => new TeamPage(app),
                 PaneKind.Chat => new ChatPage(app),
                 _ => new ModelsPage(app),
             };
@@ -236,7 +240,7 @@ public sealed partial class ShellWindow : Window
         Tray.Show(TrayTip());
         bool running;
         lock (app.TaskRuns) running = app.TaskRuns.Count > 0;
-        if (stopModel && !app.Chat.Busy && !running && app.EngineState.IsActive) app.StopEngine();
+        if (stopModel && !app.Chat.Busy && !app.ShareBusy && !running && app.EngineState.IsActive) app.StopEngine();
     }
 
     public void ShowFromTray()
@@ -304,7 +308,7 @@ public sealed partial class ShellWindow : Window
     private string? Arg(string name) => args.FirstOrDefault(a => a.StartsWith($"--{name}=", StringComparison.OrdinalIgnoreCase))?[(name.Length + 3)..];
 
     /// <summary>Hidden, for screenshots: --scroll=N, --tokens=N (tokens per second as if a model wrote),
-    /// --dialog=settings:Chat|settings:Engine[:scroll]|license:id|delete:id|folder:path.</summary>
+    /// --dialog=settings[:pane[:scroll]] (chat, engine, …)|log:id[:save]|license:id|delete:id|folder:path.</summary>
     private void RunTestHooks()
     {
 #if DEBUG
@@ -327,8 +331,12 @@ public sealed partial class ShellWindow : Window
             var dialog = Arg("dialog")?.Split(':');
             switch (dialog?[0])
             {
-                case "settings": SettingsDialog.Show(app, dialog.ElementAtOrDefault(1) == "Engine" ? 1 : 0, double.TryParse(dialog.ElementAtOrDefault(2), out var at) ? at : 0); break;
+                case "settings": SettingsDialog.Show(app, dialog.ElementAtOrDefault(1)?.ToLowerInvariant(), double.TryParse(dialog.ElementAtOrDefault(2), out var at) ? at : 0); break;
                 case "folder" when shown != null && pages.GetValueOrDefault(PaneKind.Models) is ModelsPage models: models.ChangeFolder(string.Join(":", dialog.Skip(1))); break;
+                case "log" when pages.GetValueOrDefault(PaneKind.Log) is LogPage log:
+                    log.Open(dialog[1]);
+                    if (dialog.Length > 2) log.SaveAll();
+                    break;
                 case "license" when app.Host.Store.Catalog.Model(dialog[1]) is { } m: _ = ModelCard.AcceptLicense(app, m); break;
                 case "delete" when app.Host.Store.Catalog.Model(dialog[1]) is { } m: _ = ModelCard.ConfirmDelete(app, m); break;
             }
@@ -338,9 +346,9 @@ public sealed partial class ShellWindow : Window
 
 #if DEBUG
     /// <summary>Hidden, debug builds: --fake-engine (a scripted stream), --fake-state=starting|failed, --attach=file;file,
-    /// --paste=file:path|bitmap:path|textbitmap:path (the paste logic on a local data package), --folder=path, --lag-log=file (the
+    /// --team=folder[;brief] (a Studio project with the scripted team), --team-dialog, --open-agent, --paste=file:path|bitmap:path|textbitmap:path (the paste logic on a local data package), --folder=path, --file=path (in the panel beside the chat), --search=words[;n] (and opens hit n), --send=text (_ is a space), --slowdown=PushedOut|OnBattery|… (its warning), --lag-log=file (the
     /// longest wait of the UI thread per second), --shot=file.png[;seconds] (the window drawn by XAML itself, also when the
-    /// screen shows it black: a display that is off, a remote session).</summary>
+    /// screen shows it black: a display that is off, a remote session), --pair (a pairing code for a phone, in Instellingen → Delen).</summary>
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? chatHook, documentHook, shotHook;
 
     private void RunShotHook()
@@ -354,8 +362,8 @@ public sealed partial class ShellWindow : Window
         {
             try
             {
-                // only the window: the animated background reaches beyond it
-                var root = (FrameworkElement)Content;
+                // only the window: the animated background reaches beyond it; an open dialog lies outside its tree, so then that one
+                var root = VisualTreeHelper.GetOpenPopupsForXamlRoot(Content.XamlRoot).Select(p => p.Child).OfType<ContentDialog>().FirstOrDefault() ?? (FrameworkElement)Content;
                 var clip = root.Clip;
                 root.Clip = new RectangleGeometry { Rect = new Rect(0, 0, root.ActualWidth, root.ActualHeight) };
                 var bitmap = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
@@ -410,6 +418,7 @@ public sealed partial class ShellWindow : Window
             _ => args.Contains("--fake-engine") ? Engine.EngineState.Running : null,
         };
         if (args.Contains("--fake-engine")) app.Host.Metrics.Fast = true;
+        if (args.Contains("--pair")) app.Share.StartPairing();
         RunDocumentHooks();
         RunShotHook();
         if (Arg("lag-log") is { } lagFile)
@@ -435,8 +444,26 @@ public sealed partial class ShellWindow : Window
         chatHook.Interval = TimeSpan.FromSeconds(1);
         chatHook.Tick += async (_, _) =>
         {
+            if (Arg("team")?.Split(';', 2) is { } team)
+                await app.Team.StartAsync(team[0], team.ElementAtOrDefault(1) ?? "teamproef: een klein platformspel voor de Commodore 64, met een held, drie levels en muziek.");
+            if (args.Contains("--team-dialog")) _ = StudioTeamDialog.Show(app);
+            if (args.Contains("--open-agent") && app.Team.Projects.FirstOrDefault() is { } first)
+            {
+                await Task.Delay(1500);
+                if (app.Team.Agents(first.Id).LastOrDefault() is { } agent) app.Open(agent.Id);
+            }
             if (pages.GetValueOrDefault(PaneKind.Chat) is not ChatPage chat) return;
+            if (Arg("slowdown") is { } slow) app.Found(new Engine.Slowdown(Enum.Parse<Engine.SlowdownKind>(slow), 8, "OutpostVelia"), isNew: true);
             if (Arg("folder") is { } folder) chat.Composer.SetFolder(folder);
+            if (Arg("file") is { } inPanel)
+            {
+                Settings.Shared.FilesPanel = true;
+                app.Notify();
+                await Task.Delay(500);
+                chat.Files.Open(inPanel);
+            }
+            if (Arg("send") is { } send && app.Store.Selection is { } to) app.Send(send.Replace('_', ' '), [], to);
+            if (Arg("search")?.Split(';') is { } search) await sidebar.Search.Try(search[0], search.Length > 1 ? int.Parse(search[1]) : -1);
             foreach (var file in Arg("attach")?.Split(';') ?? []) await chat.Composer.Add(file);
             if (Arg("paste")?.Split(':', 2) is [var kind, var path])
             {

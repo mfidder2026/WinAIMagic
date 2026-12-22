@@ -19,6 +19,7 @@ public sealed class ToolError(string message) : Exception(message)
     public static ToolError TooBig(string p) => new($"{p} is larger than 2 MB; read it with offset/limit or tail.");
     public static ToolError BadBase64() => new("content is not valid base64.");
     public static ToolError NotImage(string p) => new($"{p} is not an image this app can read (use PNG or JPEG).");
+    public static ToolError GitSettings(string p) => new($"{p} belongs to git's own settings or hooks, which git runs outside the fence, so this tool does not write it. Tell the user what you wanted to change.");
     public static ToolError BadName(string p) => new($"{p} is not a usable file name on Windows: alternate data streams (name:stream) and device names (CON, NUL, COM1, ...) are not allowed.");
 }
 
@@ -170,7 +171,7 @@ public static class WorkspaceTools
         {
             var name = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value;
             name = Environment.ExpandEnvironmentVariables(System.Text.RegularExpressions.Regex.Replace(name, @"\$env:(\w+)",
-                v => Environment.GetEnvironmentVariable(v.Groups[1].Value) ?? v.Value, System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+                v => CommandSandbox.Variable(v.Groups[1].Value) ?? v.Value, System.Text.RegularExpressions.RegexOptions.IgnoreCase).Replace("%TEMP%", CommandSandbox.Variable("TEMP"), StringComparison.OrdinalIgnoreCase));
             name = name.Replace('/', '\\');
             if (name == "~" || name.StartsWith("~\\", StringComparison.Ordinal))
                 name = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + name[1..];
@@ -241,7 +242,7 @@ public static class WorkspaceTools
         return DeviceNames.Contains((dot >= 0 ? part[..dot] : part).TrimEnd(' ', '.'));
     }
 
-    private static bool IsInside(string path, string root)
+    internal static bool IsInside(string path, string root)
     {
         var folder = root.EndsWith('\\') ? root : root + "\\";
         return path.Equals(root, StringComparison.OrdinalIgnoreCase) || path.StartsWith(folder, StringComparison.OrdinalIgnoreCase);
@@ -249,7 +250,7 @@ public static class WorkspaceTools
 
     /// <summary>The real path of what exists (links, junctions and short names resolved) plus the part still to be made;
     /// a new file's parent decides. Null when a link in it leads nowhere: writing through it could end up anywhere.</summary>
-    private static string? FinalOfExisting(string full)
+    internal static string? FinalOfExisting(string full)
     {
         var missing = new Stack<string>();
         var cur = full;
@@ -344,6 +345,25 @@ public static class WorkspaceTools
                 return (L("Commando uitvoeren in de werkmap"), Str(a, "command") ?? "");
             default:
                 return (call.Name, call.Arguments);
+        }
+    }
+
+    /// <summary>Where a snapshot is needed before this call: the file it writes, or the whole folder for a command (no paths). Null when
+    /// the call changes nothing (or its path is refused).</summary>
+    public static (string Folder, IReadOnlyList<string>? Paths)? SnapshotScope(ToolCall call)
+    {
+        if (Workspace is not { } root) return null;
+        switch (RightFor(call.Name))
+        {
+            case WorkspaceRight.Run: return (root, null);
+            case WorkspaceRight.Write:
+                try
+                {
+                    var file = Resolve(Str(Args(call), "path") ?? "");
+                    return file.Equals(root, StringComparison.OrdinalIgnoreCase) ? null : (root, [Relative(file)]);
+                }
+                catch (Exception e) when (e is ToolError or ArgumentException or IOException or NotSupportedException) { return null; }
+            default: return null;
         }
     }
 
@@ -442,9 +462,18 @@ public static class WorkspaceTools
         catch (FormatException) { return null; }
     }
 
-    public static string WriteFile(string path, string content, bool base64)
+    /// <summary>A path to write to. Not in a .git folder while commands are fenced: the fence keeps git's settings and hooks closed, and this
+    /// would be a way around it.</summary>
+    private static string ResolveForWriting(string path)
     {
         var file = Resolve(path);
+        if (Settings.Shared.SandboxCommands && Relative(file).Split('\\').Any(p => p.Equals(".git", StringComparison.OrdinalIgnoreCase))) throw ToolError.GitSettings(path);
+        return file;
+    }
+
+    public static string WriteFile(string path, string content, bool base64)
+    {
+        var file = ResolveForWriting(path);
         var data = base64 ? DecodeBase64(content) ?? throw ToolError.BadBase64() : AtomicFile.Utf8.GetBytes(content);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         AtomicFile.Write(file, data);
@@ -453,7 +482,7 @@ public static class WorkspaceTools
 
     public static string EditFile(string path, string old, string @new)
     {
-        var file = Resolve(path);
+        var file = ResolveForWriting(path);
         string text;
         try { text = AtomicFile.StrictUtf8.GetString(File.ReadAllBytes(file)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or DecoderFallbackException) { throw ToolError.NotFound(path); }
@@ -478,11 +507,11 @@ public static class WorkspaceTools
         return n;
     }
 
-    /// <summary>Runs in the workspace; output is capped so it fits the context. Not sandboxed, like on the Mac.</summary>
+    /// <summary>Runs in the workspace, behind the fence (CommandSandbox) when the user has that on; output is capped so it fits the context.</summary>
     public static async Task<string> RunCommand(string command, int timeout, CancellationToken ct = default)
     {
         var root = Workspace ?? throw ToolError.NoWorkspace();
-        return await CommandRunner.RunAsync(command, root, timeout, ct).ConfigureAwait(false);
+        return await CommandRunner.RunAsync(command, root, timeout, ct, CommandOwner.Current).ConfigureAwait(false);
     }
 
     private const uint InvalidFileAttributes = 0xFFFFFFFF, FileShareAll = 7, OpenExisting = 3, FileFlagBackupSemantics = 0x02000000;

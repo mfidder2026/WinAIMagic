@@ -47,12 +47,40 @@ public sealed class ChatClient(HttpClient? http = null)
     public const double CompactAt = 0.8;
     /// <summary>How many times in a row the model is told to go on without it doing anything in between.</summary>
     public const int MaxNudges = 3;
+    /// <summary>Answers cut off for length in one run without a file written in between: then the model goes in circles. On the Mac
+    /// (13 Dec 2026) an agent was cut off five times in 16 minutes, read one file between each, and ended up writing the same sentence
+    /// until it was stopped by hand; the nudge counter reset at each read.</summary>
+    public const int MaxCutOffs = 3;
     /// <summary>One answer may take at most this share of the context: a model that plans aloud for 50,000 tokens fills the whole
     /// context, gets summarized, and starts the same plan again (GLM on the Mac). A big file still fits (16K tokens at 64K).</summary>
     public const double AnswerShare = 0.25;
     public int MaxAnswerTokens => Math.Max(4096, (int)(ContextLimit * AnswerShare));
-    /// <summary>The engine runs with vision now: the model can look at an image file (view_image). Set by the app.</summary>
+    /// <summary>The app's engine runs with vision now: the model can look at an image file (view_image). Set by the app.</summary>
     public static Func<bool> SeesImages { get; set; } = () => false;
+    /// <summary>The same for the engine this run writes with.</summary>
+    private static bool Sees => EngineOfRun is { } own ? own.SeesImages : SeesImages();
+
+    /// <summary>The engine a run writes with when it is not the app's own: a Studio agent on the second model. Carried through every
+    /// await of that run, like RunConversation.</summary>
+    public sealed record RunEngine(string Name, string? Family, bool SeesImages, int ContextLimit);
+    public static RunEngine? EngineOfRun => runEngine.Value;
+    private static readonly AsyncLocal<RunEngine?> runEngine = new();
+    /// <summary>The Studio role a run plays (the director or an agent), carried like EngineOfRun.</summary>
+    public static StudioRun? RunStudio => runStudio.Value;
+    internal static readonly AsyncLocal<StudioRun?> runStudio = new();
+    /// <summary>A conversation from the chat page on the network (Instellingen → Delen): a colleague, not the owner.</summary>
+    public static bool RunWeb => runWeb.Value;
+    private static readonly AsyncLocal<bool> runWeb = new();
+
+    /// <summary>What a web conversation may use: the web, the browser, its folder (every change asked), skills and steps. Not the
+    /// owner's mail, apps, system, tasks, connectors, the app itself or the Studio: a colleague's own yes cannot guard those.</summary>
+    public static bool WebAllows(string name) =>
+        WebTools.Names.Contains(name) || WorkspaceTools.Names.Contains(name) || name == Skills.ToolName || name == WorkSteps.ToolName
+        || (WebBrowser?.Names.Contains(name) ?? false);
+    private static IAgentToolSet? WebBrowser => BrowserTools.ForColleagues is { Host: not null } b ? b : null;
+
+    /// <summary>Starts and waits for the Studio's agents (start_agent, wait_for_agents); set by the app.</summary>
+    public IStudioHandling? Studio { get; set; }
 
     /// <summary>Any conversation at work.</summary>
     public bool Busy { get { lock (sync) return runs.Count > 0; } }
@@ -62,7 +90,7 @@ public sealed class ChatClient(HttpClient? http = null)
     public IReadOnlyList<Guid> Running { get { lock (sync) return [.. runs.Keys]; } }
     /// <summary>The conversation a run works for, carried through every await of that run.</summary>
     public static Guid? RunConversation => runConversation.Value;
-    private static readonly AsyncLocal<Guid?> runConversation = new();
+    internal static readonly AsyncLocal<Guid?> runConversation = new();
     /// <summary>A conversation got a question (the user's, or a task's).</summary>
     public event Action<Guid>? Sent;
     /// <summary>A conversation's run ended (the scheduler hears of its tasks this way).</summary>
@@ -73,17 +101,20 @@ public sealed class ChatClient(HttpClient? http = null)
     public bool Compacting { get; private set; }
     /// <summary>Writing down what this task taught the model, for WINAIMAGIC.md.</summary>
     public bool Learning { get; private set; }
-    /// <summary>The engine's context in tokens (set when it starts).</summary>
-    public int ContextLimit { get; set; } = 65_536;
-    /// <summary>The model the engine runs, for the system prompt.</summary>
-    public string ModelName { get; set; } = "DeepSeek-V4.1-Flash";
+    /// <summary>The engine's context in tokens (set when it starts); in a run on another engine, that one's.</summary>
+    public int ContextLimit { get => EngineOfRun?.ContextLimit ?? mainContextLimit; set => mainContextLimit = value; }
+    private int mainContextLimit = 65_536;
+    /// <summary>The model the engine runs, for the system prompt; in a run on another engine, that one's.</summary>
+    public string ModelName { get => EngineOfRun?.Name ?? mainModelName; set => mainModelName = value; }
+    private string mainModelName = "DeepSeek-V4.1-Flash";
     /// <summary>The family of the model that answers (the engine's, else the chosen one): it decides the sampling and what goes
     /// back. Set by the app.</summary>
     public Func<string?> ModelFamily { get; set; } = () => null;
-    public bool IsQwen => ModelFamily() == "qwen";
+    private string? ActiveFamily => EngineOfRun is { } own ? own.Family : ModelFamily();
+    public bool IsQwen => ActiveFamily == "qwen";
     /// <summary>Qwen4 and later: a template of its own, with other thinking efforts than Qwen3.6 and Qwen3.8 (see TemplateKwargs).</summary>
     public bool IsQwen4 => IsQwen && ModelName.StartsWith("Qwen4", StringComparison.OrdinalIgnoreCase);
-    public bool IsInkling => ModelFamily() == "inkling";
+    public bool IsInkling => ActiveFamily == "inkling";
 
     /// <summary>Thinking off: a budget of 0 tokens stops it before it starts. Inkling-2-Mini cannot take that: with 0 it wrote its
     /// template's own tokens instead of an answer (measured on the 5060 Ti), and with thinking switched off in the template it still
@@ -157,6 +188,10 @@ public sealed class ChatClient(HttpClient? http = null)
         public Task Task { get; set; } = Task.CompletedTask;
     }
 
+    /// <summary>"Altijd in dit gesprek" without a card: the Studio's agents when the user let them work on their own.</summary>
+    public void Trust(Guid conversation) { lock (sync) trusted.Add(conversation); }
+    public bool IsTrusted(Guid conversation) { lock (sync) return trusted.Contains(conversation); }
+
     private readonly object sync = new();
     private readonly Dictionary<Guid, RunState> runs = [];
     private readonly Dictionary<Guid, Approval> approvals = [];
@@ -176,10 +211,14 @@ public sealed class ChatClient(HttpClient? http = null)
     /// <summary>Conversations where the user chose "always allow", for this app session.</summary>
     private readonly HashSet<Guid> trusted = [];
     /// <summary>The store of the conversations that run, for their notes as they were when they began (FrozenNotes).</summary>
-    private ConversationStore? runStore;
+    internal ConversationStore? runStore;
 
-    /// <summary>Web questions need a few rounds; work in a folder (read, write, run, read the log, fix) needs many more.</summary>
-    private int MaxToolRounds => WorkspaceActive || Settings.Shared.SystemManagement || LoadedConnectors.Count > 0 || AgentOn ? 200 : 20;
+    /// <summary>Web questions need a few rounds; work in a folder (read, write, run, read the log, fix) needs many more. With "Ga door
+    /// zonder te pauzeren" a long job runs on until the model is done or the user presses stop; context compaction keeps it within the
+    /// engine's memory. Not for the shared chat page: a colleague keeps the pause.</summary>
+    private int MaxToolRounds => Rounds(WorkspaceActive || Settings.Shared.SystemManagement || LoadedConnectors.Count > 0 || AgentOn, Settings.Shared.NoStepLimit, RunWeb);
+    public const int NoLimit = 1_000_000;
+    public static int Rounds(bool longWork, bool noLimit, bool web) => longWork && noLimit && !web ? NoLimit : longWork ? 200 : 20;
     private static bool AgentOn => AgentTools.All.Exists(s => s.IsOn);
     private static bool WorkspaceActive => Settings.Shared.WorkspaceTools && WorkspaceTools.Workspace != null;
 
@@ -344,7 +383,8 @@ public sealed class ChatClient(HttpClient? http = null)
         foreach (var id in Running) Stop(id);
     }
 
-    public void Send(string text, IReadOnlyList<Attachment> attachments, Guid conversation, ConversationStore store, Uri baseUrl)
+    public void Send(string text, IReadOnlyList<Attachment> attachments, Guid conversation, ConversationStore store, Uri baseUrl,
+                     RunEngine? engine = null, StudioRun? studio = null)
     {
         if (IsBusy(conversation)) return;
         FillStopped(conversation, store);   // a conversation that ended in a crash: its question must be answered first
@@ -353,6 +393,7 @@ public sealed class ChatClient(HttpClient? http = null)
             c.Messages.Add(new ChatMessage { Role = ChatRole.User, Text = text, Attachments = [.. attachments] });
             // a finished list goes with the next question
             if (c.Steps is { } steps && steps.TrueForAll(s => s.IsDone)) c.Steps = null;
+            c.StudioDone = null;
             if (c.Title == Conversation.DefaultTitle)
             {
                 var t = text.Length == 0 ? (attachments.FirstOrDefault()?.Filename ?? "Afbeelding") : text;
@@ -365,18 +406,21 @@ public sealed class ChatClient(HttpClient? http = null)
         lock (sync) runs[conversation] = run;
         StateChanged?.Invoke();
         Sent?.Invoke(conversation);
-        // this conversation's folder for the tools and the system prompt, for the whole run
-        var folder = store.Find(conversation)?.Workspace ?? "";
-        var task = RunAndLearn(conversation, folder, run, store, baseUrl, SynchronizationContext.Current, cts.Token);
+        var task = RunAndLearn(conversation, run, store, baseUrl, engine, studio, SynchronizationContext.Current, cts.Token);
         run.Task = task;
         Completion = task;
     }
 
-    private async Task RunAndLearn(Guid id, string folder, RunState run, ConversationStore store, Uri baseUrl, SynchronizationContext? owner, CancellationToken ct)
+    private async Task RunAndLearn(Guid id, RunState run, ConversationStore store, Uri baseUrl, RunEngine? engine, StudioRun? studio, SynchronizationContext? owner, CancellationToken ct)
     {
-        // both flow through every await of this run and no further: two runs never see each other's folder
+        // these flow through every await of this run and no further: two runs never see each other's folder
+        var began = store.Find(id);
         runConversation.Value = id;
-        WorkspaceTools.Current = folder;
+        runEngine.Value = engine;
+        runStudio.Value = studio;
+        runWeb.Value = began?.Web != null;
+        // this conversation's folder for the tools and the system prompt, for the whole run
+        WorkspaceTools.Current = began?.Workspace ?? "";
         try
         {
             try
@@ -391,8 +435,11 @@ public sealed class ChatClient(HttpClient? http = null)
             catch (Exception) when (ct.IsCancellationRequested) { }
             catch (Exception e)
             {
+                AppLog.Error("Gesprek", $"{e.Message} ({e.GetType().Name})");
                 store.Update(id, c => { if (c.Messages.Count > 0) c.Messages[^1].Error = e.Message; });
             }
+            // a Studio agent's task is done: the emulator or server it left running goes too
+            if (studio != null) BackgroundPrograms.Stop(id);
             // the answer is done, or stopped: its place in the engine goes to the SSD now, not only when another conversation takes
             // the model or the app quits (a quit or a crash that comes first would lose it). It sat inside the try, so a stop
             // skipped it, and going on in a 164K-token conversation meant reading it all again (about 12 minutes on the Mac).
@@ -414,7 +461,7 @@ public sealed class ChatClient(HttpClient? http = null)
             if (now)
             {
                 var (text, attachments) = Joined(TakeQueued(id));
-                if (text.Length > 0 || attachments.Count > 0) Send(text, attachments, id, store, baseUrl);
+                if (text.Length > 0 || attachments.Count > 0) Send(text, attachments, id, store, baseUrl, engine, studio);
             }
         }
     }
@@ -428,7 +475,7 @@ public sealed class ChatClient(HttpClient? http = null)
         LoadMatchingSkills(id, store, limit: SkillLimit);
         var activities = new List<ToolActivity>();
         var sources = new List<Source>();
-        int nudges = 0;
+        int nudges = 0, cutOffs = 0;
         int rounds = MaxToolRounds;
         // only work in a folder needs the model's own KLAAR to end: an answer after reading the system or the web is finished
         // when it does not announce a next step
@@ -449,17 +496,25 @@ public sealed class ChatClient(HttpClient? http = null)
             {
                 // typed by the user during the last step: the model reads it now, with that step's results
                 if (round > 0) DeliverQueued(id, store);
+                // a new folder or a new day goes in at the end, not at the start of the prompt (see NoteChanges)
+                NoteChanges(id, store);
                 // the last round is complete here (its results, a picture it looked at): on disk before the next one starts
                 store.SaveOnTheWay();
-                if (store.Find(id)?.ContextTokens is { } used && used > ContextLimit * CompactAt && !TrimOldResults(id, store, used))
-                    await CompactAsync(id, store, baseUrl, null, ct);
-                if (ct.IsCancellationRequested) return;
                 // each round keeps its own steps, so the chat shows thinking, text and steps in the order they came
                 if (activities.Count > 0) tookSteps = true;
                 activities = [];
                 var reply = new ChatMessage { Role = ChatRole.Assistant, Sources = [.. sources] };
                 int budget = ThinkingBudget(Settings.Shared.ThinkingBudgetNow, goingOn ? round + 1 : round);
                 store.Update(id, c => c.Messages.Add(reply));
+                if (store.Find(id)?.ContextTokens is { } used && used > ContextLimit * CompactAt && !TrimOldResults(id, store, used))
+                {
+                    // the summary takes a while and the engine reads the conversation anew after it: the chat says so, in the answer
+                    // that comes after it, instead of standing still
+                    store.Update(id, _ => reply.Preparing = L("Het gesprek wordt samengevat, zodat het weer in de context past…"));
+                    await CompactAsync(id, store, baseUrl, reply.Id, ct);
+                    store.Update(id, _ => reply.Preparing = L("Samengevat; het model leest het gesprek opnieuw…"));
+                }
+                if (ct.IsCancellationRequested) return;
 
                 var throttle = new StreamThrottle((content, reasoning) =>
                 {
@@ -471,7 +526,7 @@ public sealed class ChatClient(HttpClient? http = null)
                     Delta?.Invoke(id, reply.Id, content, reasoning);
                 }, context: owner)
                 {
-                    Prepared = p => store.Update(id, _ => reply.Preparing = p),
+                    Prepared = p => store.Update(id, _ => reply.Preparing = p.Length == 0 ? null : p),
                 };
 
                 StreamResult result;
@@ -504,6 +559,7 @@ public sealed class ChatClient(HttpClient? http = null)
                     catch (Exception e)
                     {
                         await throttle.DrainAsync();
+                        AppLog.Error("Gesprek", $"{e.Message} ({e.GetType().Name})");
                         store.Update(id, _ => { reply.Error = e.Message; reply.Preparing = null; });
                         return;
                     }
@@ -526,7 +582,9 @@ public sealed class ChatClient(HttpClient? http = null)
                         // KLAAR is a word for the app, not for the user; the task is done, so are its steps
                         store.Update(id, c =>
                         {
-                            reply.Text = WithoutDoneWord(reply.Text);
+                            var said = WithoutDoneWord(reply.Text);
+                            if (c.StudioRole != null && c.StudioLead == null) c.StudioDone = said != reply.Text;
+                            reply.Text = said;
                             c.Steps = WorkSteps.Finished(c.Steps);
                         });
                         return;
@@ -537,6 +595,15 @@ public sealed class ChatClient(HttpClient? http = null)
                     {
                         // it keeps stopping: say so, instead of just falling silent
                         store.Update(id, _ => reply.Error = L($"Het model stopte {MaxNudges} keer zonder verder te werken of te zeggen dat de taak af is. Zeg \"ga door\", of geef het een aanwijzing."));
+                        return;
+                    }
+                    if (cutOff && ++cutOffs >= MaxCutOffs)
+                    {
+                        store.Update(id, _ =>
+                        {
+                            reply.CutOff = true;
+                            reply.Error = L($"Het antwoord werd {MaxCutOffs} keer te lang zonder dat er een bestand veranderde: het model draait in een kringetje en is gestopt. Geef een kleinere taak met de oplossing erin.");
+                        });
                         return;
                     }
                     nudges++;
@@ -567,14 +634,19 @@ public sealed class ChatClient(HttpClient? http = null)
                     bool isSchedule = call.Name == TaskTool.ToolName;
                     bool isLoadConnector = call.Name == McpManager.LoadTool;
                     var connectorTool = Connectors?.Route(call.Name);
-                    var agent = AgentTools.For(call.Name);
+                    bool isStudio = StudioTools.Names.Contains(call.Name) && (RunStudio?.IsLead == true || (RunStudio != null && StudioTools.AgentNames.Contains(call.Name)));
+                    bool isMemory = call.Name == Memory.ToolName;
+                    // the browser is there for a web conversation even when the owner has it off for himself: one of its own
+                    var agent = !RunWeb ? AgentTools.For(call.Name) : WebBrowser is { } b && b.Names.Contains(call.Name) ? b : null;
                     if (isWorkspace) changedFiles = true;
+                    if (isWorkspace && WorkspaceTools.RightFor(call.Name) == WorkspaceRight.Write) cutOffs = 0;
                     var callArgs = WorkspaceTools.Args(call);
                     var step = new ToolActivity
                     {
-                        Label = agent != null ? agent.Label(call) : isWorkspace ? WorkspaceTools.Label(call) : isSystem ? SystemTools.Label(call) : isSkill ? Skills.Label(call)
+                        Label = isStudio ? StudioTools.Label(call) : agent != null ? agent.Label(call) : isWorkspace ? WorkspaceTools.Label(call) : isSystem ? SystemTools.Label(call) : isSkill ? Skills.Label(call)
                             : isApp ? AppTools.Label(call)
                             : isSteps ? WorkSteps.Label(WorkSteps.Parse(callArgs))
+                            : isMemory ? L($"Onthouden: {Memory.Clean(WorkspaceTools.Str(callArgs, "text") ?? "")}")
                             : isSchedule ? L($"Taak plannen: {WorkspaceTools.Str(callArgs, "title") ?? ""}")
                             : isLoadConnector ? L($"Connector laden: {WorkspaceTools.Str(callArgs, "name") ?? ""}")
                             : connectorTool is { } r ? McpManager.Label(r) : WebTools.Label(call),
@@ -583,7 +655,21 @@ public sealed class ChatClient(HttpClient? http = null)
                     store.Update(id, _ => reply.Activities = Copy(activities));
                     string text;
                     List<Attachment>? shots = null;
-                    if (agent != null)
+                    if (RunWeb && !WebAllows(call.Name))
+                    {
+                        text = "This tool is not available in a conversation from the shared chat page. Use the web, the browser or the files in the chosen folder, or tell the user it can only be done in WinAIMagic on the PC itself.";
+                        step.Denied = true;
+                    }
+                    else if ((isStudio || isWorkspace) && RunStudio?.Refusal(call) is { } refusal)
+                    {
+                        text = refusal;
+                        step.Denied = true;
+                    }
+                    else if (isStudio)
+                    {
+                        text = Studio is { } studio ? await studio.HandleAsync(call, RunStudio!.Lead, id, ct) : "The Studio is not available.";
+                    }
+                    else if (agent != null)
                     {
                         var output = await RunAgent(agent, call, id, ct);
                         text = output.Text;
@@ -593,6 +679,8 @@ public sealed class ChatClient(HttpClient? http = null)
                     {
                         var kind = WorkspaceTools.RightFor(call.Name);
                         var right = Settings.Shared.Right(kind);
+                        // from the network every change is asked, whatever the owner allows for himself
+                        if (RunWeb && right == "allow" && kind != WorkspaceRight.Read) right = "ask";
                         if (right == "deny")
                         {
                             text = $"The user's settings do not allow this kind of action ({kind.Title()}). Do not try it again; tell the user what you wanted to do, or continue without it.";
@@ -620,7 +708,14 @@ public sealed class ChatClient(HttpClient? http = null)
                         else
                         {
                             var commandStart = WorkspaceTools.FileClockNow();
-                            text = await WorkspaceTools.RunAsync(call, ct);
+                            if (Settings.Shared.FileSnapshots && WorkspaceTools.SnapshotScope(call) is { } scope)
+                            {
+                                var around = await FileSnapshots.Shared.AroundAsync(scope.Folder, scope.Paths, () => WorkspaceTools.RunAsync(call, ct));
+                                text = around.Result;
+                                step.Change = around.Change;
+                                step.NoSnapshot = around.Problem;
+                            }
+                            else text = await WorkspaceTools.RunAsync(call, ct);
                             // the pictures the step makes (an emulator screenshot): small, beside the step, so the user watches along
                             if (call.Name == "run_command")
                                 foreach (var file in WorkspaceTools.NewImages(commandStart, (WorkspaceTools.Str(callArgs, "command") ?? "") + "\n" + text))
@@ -645,6 +740,12 @@ public sealed class ChatClient(HttpClient? http = null)
                             text = WorkSteps.Summary(steps);
                         }
                         else text = "Error: give steps as a list of {title, status} with status todo, doing or done.";
+                    }
+                    else if (isMemory)
+                    {
+                        var output = await Remember(call, id, store, ct);
+                        text = output.Text;
+                        if (output.Denied) step.Denied = true;
                     }
                     else if (isSchedule)
                     {
@@ -783,7 +884,7 @@ public sealed class ChatClient(HttpClient? http = null)
                                 return ("The user did not allow this. Ask what they want instead, or continue without it.", true);
                             break;
                     }
-                    var output = await SystemTools.RunUser(command, 120, ct);
+                    var output = await SystemTools.ReadAsync(command, 120, ct);
                     return ((output.Output.Length == 0 ? "(no output)" : output.Output) + (output.Ok ? "" : "\n[the command failed]"), false);
                 }
             case "system_change":
@@ -969,8 +1070,9 @@ public sealed class ChatClient(HttpClient? http = null)
 
     // MARK: - learning
 
-    /// <summary>The app keeps WINAIMAGIC.md for this work folder: the setting is on, and the user allows writing there.</summary>
-    private static bool KeepsNotes => WorkspaceActive && Settings.Shared.LearnFromChats && Settings.Shared.Right(WorkspaceRight.Write) != "deny";
+    /// <summary>The app keeps WINAIMAGIC.md for this work folder: the setting is on, and the user allows writing there. Not for a colleague
+    /// on the chat page: what they write would then stand, without anyone's yes, in notes that the owner's conversations follow.</summary>
+    private static bool KeepsNotes => !RunWeb && WorkspaceActive && Settings.Shared.LearnFromChats && Settings.Shared.Right(WorkspaceRight.Write) != "deny";
 
     /// <summary>After a task of some steps the model says what it learned, and that goes in WINAIMAGIC.md. It answers after the
     /// conversation itself, so the engine reuses everything it already has in memory, whatever the model's speed.
@@ -1009,8 +1111,8 @@ public sealed class ChatClient(HttpClient? http = null)
             var tools = RunTools();
             if (tools.Count > 0) { body["tools"] = tools; body["tool_choice"] = "none"; }
             var answer = await CompleteAsync(body, baseUrl, 900, ct);
-            if (answer == null || ct.IsCancellationRequested) return;
-            var added = WorkspaceNotes.Add(WorkspaceNotes.Lessons(answer), ws);
+            if (answer?.Content is not { } learned || ct.IsCancellationRequested) return;
+            var added = WorkspaceNotes.Add(WorkspaceNotes.Lessons(learned), ws);
             if (added.Count == 0) return;
             store.Update(id, conversation =>
             {
@@ -1028,14 +1130,62 @@ public sealed class ChatClient(HttpClient? http = null)
     /// <summary>Notes (and the skill list) as this conversation first saw them (Conversation.Notes). The model and the app write
     /// lessons into WINAIMAGIC.md while a conversation goes on; reading the file anew each time changed the start of the system
     /// prompt, and the engine read the whole conversation again (seen on the Mac with DeepSeek: 50,353 tokens, 357 s, after
-    /// a restore). A change counts for new conversations, and for this one after its summary.</summary>
-    private string? FrozenNotes(string key, Func<string?> read)
+    /// a restore). A change counts for new conversations, and for this one after its summary. `changed`: a change that must reach the
+    /// conversation anyway (the user's own notes, not the lessons): an agent of the Studio works for hours in one conversation, and the
+    /// notes are how the user steers it.</summary>
+    private string? FrozenNotes(string key, Func<string?> read, Func<string, string, bool>? changed = null)
     {
         if (RunConversation is not { } id || runStore is not { } store || store.Find(id) is not { } c) return read();
-        if (c.Notes is { } notes && notes.TryGetValue(key, out var kept)) return kept.Length == 0 ? null : kept;
-        var now = read();
+        string? now;
+        if (c.Notes is { } notes && notes.TryGetValue(key, out var kept))
+        {
+            if (changed == null || read() is not { } fresh || !changed(kept, fresh)) return kept.Length == 0 ? null : kept;
+            now = fresh;
+        }
+        else now = read();
         store.Remember(id, x => { x.Notes ??= []; x.Notes[key] = now ?? ""; });
         return now;
+    }
+
+    private static string Today => DateTime.Now.ToString("D", AppLanguages.Current.Culture());
+    internal static Func<string>? TodayForTests { get; set; }
+    private static string TodayText => TodayForTests?.Invoke() ?? Today;
+
+    /// <summary>What changed since the start of the prompt was written: another folder for the conversation, or a new day. The start
+    /// keeps the folder and date it had (RequestMessages), and the change goes into the last message, which the engine has not read yet.
+    /// Before, choosing another folder while the model worked (or midnight) changed the prompt at its start, and the engine read a
+    /// conversation of 242,000 tokens again: five minutes (Qwen4 on the Mac).</summary>
+    internal void NoteChanges(Guid id, ConversationStore store)
+    {
+        if (store.Find(id) is not { } c || c.Messages.LastOrDefault() is not { Role: ChatRole.User or ChatRole.Tool }) return;
+        if (c.Notes is not { } notes) return;
+        var lines = new List<string>();
+        var set = new Dictionary<string, string>();
+        if (Settings.Shared.WorkspaceTools && WorkspaceTools.Workspace is { } ws && notes.GetValueOrDefault("promptFolder") is { Length: > 0 } folder
+            && !string.Equals(notes.GetValueOrDefault("folderNow") ?? folder, ws, StringComparison.OrdinalIgnoreCase))
+        {
+            lines.Add(L($"(De werkmap van dit gesprek is nu {ws}. Werk vanaf nu daar; list_dir, read_file, write_file en run_command werken in die map.)"));
+            set["folderNow"] = ws;
+        }
+        var today = TodayText;
+        if (notes.GetValueOrDefault("promptDate") is { Length: > 0 } date && (notes.GetValueOrDefault("dateNow") ?? date) != today)
+        {
+            lines.Add(L($"(Het is nu {today}.)"));
+            set["dateNow"] = today;
+        }
+        // files the user put back: the model still thinks they are as it left them
+        var restored = notes.GetValueOrDefault("restored");
+        if (restored is { Length: > 0 })
+            lines.Add(L($"(De gebruiker heeft deze bestanden teruggezet zoals ze eerder waren: {restored}. Lees ze opnieuw voordat je ze verandert.)"));
+        if (lines.Count == 0) return;
+        store.Update(id, x =>
+        {
+            x.Notes ??= [];
+            foreach (var (k, v) in set) x.Notes[k] = v;
+            x.Notes.Remove("restored");
+            var last = x.Messages[^1];
+            last.Text += (last.Text.Length == 0 ? "" : "\n\n") + string.Join("\n", lines);
+        });
     }
 
     // MARK: - stopping too early
@@ -1142,8 +1292,13 @@ public sealed class ChatClient(HttpClient? http = null)
         return TextLimit.Prefix(text, TrimKeepStart) + "\n\n[" + L($"… {left} tekens van deze uitvoer weggelaten om ruimte te maken; vraag het opnieuw op als je het nodig hebt …") + "]\n\n" + TextLimit.Suffix(text, TrimKeepEnd);
     }
 
-    /// <summary>Summarize the start of a conversation, so it fits in the context again: everything before the last two questions
-    /// becomes a summary that goes with the system prompt; the messages stay visible in the chat.</summary>
+    /// <summary>A summary that reached its token limit: without its last, unfinished line (the state of the work comes first).</summary>
+    public static string WithoutCutOffLine(string text)
+    {
+        int end = text.LastIndexOf('\n');
+        return end < 0 ? text : text[..end].Trim();
+    }
+
     /// <summary>The transcript's own labels at the start of a line: no summary but more of the conversation.</summary>
     internal static bool LooksLikeTranscript(string text)
     {
@@ -1151,6 +1306,8 @@ public sealed class ChatClient(HttpClient? http = null)
         return text.Split('\n').Any(l => l.StartsWith(result, StringComparison.Ordinal) || l.StartsWith(user, StringComparison.Ordinal));
     }
 
+    /// <summary>Summarize the start of a conversation, so it fits in the context again: everything before the last two questions
+    /// becomes a summary that goes with the system prompt; the messages stay visible in the chat.</summary>
     public async Task CompactAsync(Guid id, ConversationStore store, Uri baseUrl, Guid? excluding = null, CancellationToken ct = default)
     {
         var c = store.Find(id);
@@ -1178,6 +1335,12 @@ public sealed class ChatClient(HttpClient? http = null)
         StateChanged?.Invoke();
         try
         {
+            if (await SummarizeInPlace(id, c, open, store, baseUrl, ct) is { } inPlace)
+            {
+                Keep(inPlace, last.Id, id, store);
+                return;
+            }
+            if (ct.IsCancellationRequested) return;
             // a transcript without images and with long tool results shortened, so the request itself fits
             int budget = (int)(ContextLimit * 2.5);   // characters, about 0.7 of the context in tokens
             var lines = new List<string>();
@@ -1206,33 +1369,112 @@ public sealed class ChatClient(HttpClient? http = null)
             {
                 ["model"] = ModelName,
                 ["messages"] = new JsonArray(
-                    new JsonObject { ["role"] = "system", ["content"] = L("Je vat een gesprek samen zodat het verder kan zonder de oorspronkelijke berichten. Houd vast: het doel van de gebruiker, beslissingen, namen en paden van bestanden, commando's die werkten of faalden, de stand van het werk en open vragen of taken. Schrijf beknopt, in het Nederlands, als lijst met kopjes.") },
+                    new JsonObject { ["role"] = "system", ["content"] = L("Je vat een gesprek samen zodat het verder kan zonder de oorspronkelijke berichten. Begin met de stand van het werk: wat af is, waar het gesprek nu mee bezig is en wat de volgende stap is, met de open vragen of taken. Houd daarna vast: het doel van de gebruiker, beslissingen, namen en paden van bestanden, en commando's die werkten of faalden. Schrijf beknopt, in het Nederlands, als lijst met kopjes, in hooguit 600 woorden; neem geen code of tekeningen over die in de bestanden staan.") },
                     new JsonObject { ["role"] = "user", ["content"] = L("Vat dit gesprek samen:") + "\n\n" + transcript + "\n\n" + L("Dit was het gesprek. Ga het niet voortzetten: schrijf nu de samenvatting.") }),
                 ["stream"] = false,
                 ["temperature"] = 0.3,
-                ["max_tokens"] = 2000,
+                // 600 words of notes full of paths come to about 2,000 tokens; that limit cut summaries off on the Mac before the state
+                // of the work they ended with (three of five in one conversation)
+                ["max_tokens"] = SummaryTokens,
                 ["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false },
             };
             NoThinking(body);    // GLM's template ignores enable_thinking and always opens with <think>
-            var summary = await CompleteAsync(body, baseUrl, 1800, ct);
+            var summary = await Transcribed();
             // on a long transcript a model can carry on with the conversation instead (seen on GLM in a 64K session): once more
-            if (summary != null && LooksLikeTranscript(summary)) summary = await CompleteAsync(body, baseUrl, 1800, ct);
+            if (summary != null && LooksLikeTranscript(summary)) summary = await Transcribed();
             if (string.IsNullOrEmpty(summary)) return;
-            store.Update(id, conversation =>
-            {
-                conversation.Summary = summary;
-                // the whole conversation is read anew after a summary anyway: the notes may be brought up to date
-                conversation.Notes = null;
-                conversation.SummaryUpTo = last.Id;
-                conversation.ContextTokens = null;
-            });
-            store.Save();
+            Keep(summary, last.Id, id, store);
+
+            async Task<string?> Transcribed() => await CompleteAsync(body, baseUrl, 1800, ct) is not { } a || a.Content is not { } text ? null
+                : a.Finish == "length" ? WithoutCutOffLine(text) : text;
         }
         finally
         {
             Compacting = false;
             StateChanged?.Invoke();
         }
+    }
+
+    private static void Keep(string summary, Guid upTo, Guid id, ConversationStore store)
+    {
+        store.Update(id, conversation =>
+        {
+            conversation.Summary = summary;
+            // the whole conversation is read anew after a summary anyway: the notes may be brought up to date
+            conversation.Notes = null;
+            conversation.SummaryUpTo = upTo;
+            conversation.ContextTokens = null;
+        });
+        store.Save();
+    }
+
+    private const int SummaryTokens = 3_000;
+    /// <summary>Room a summary asked at the end of the conversation needs on top of it: the question and the summary itself.</summary>
+    public const int InPlaceRoom = 4_000;
+
+    /// <summary>The summary asked at the end of the conversation as the engine holds it: the same messages, template settings and tools
+    /// as the conversation's own requests (as Learn does), so the engine reads only what is new and the question. A transcript of the
+    /// old part instead is read anew every time (44,000-58,000 tokens, 5-9 minutes, on the Mac). The summary also covers the messages
+    /// that stay; the earlier summary is in the system prompt. Null when there is no room, the engine refuses, or the answer is no
+    /// summary: then the transcript is used.</summary>
+    private async Task<string?> SummarizeInPlace(Guid id, Conversation c, List<ChatMessage> open, ConversationStore store, Uri baseUrl, CancellationToken ct)
+    {
+        if (c.ContextTokens is not { } used || used + InPlaceRoom > ContextLimit) return null;
+        // the prompt must be the one of this conversation, also when it is summarized from the menu, outside a run
+        var (hadConversation, hadFolder, hadStore, hadWeb) = (runConversation.Value, WorkspaceTools.Current, runStore, runWeb.Value);
+        if (hadConversation == null)
+        {
+            runConversation.Value = id;
+            WorkspaceTools.Current = c.Workspace ?? "";
+            runWeb.Value = c.Web != null;
+            runStore = store;
+            LoadedConnectors = c.Connectors ?? [];
+        }
+        try
+        {
+            var messages = RequestMessages(open, c.Summary, IsQwen && c.ThinkingKept == true);
+            messages.Add(new JsonObject { ["role"] = "user", ["content"] = L("Vat het gesprek tot hier samen, zodat het verder kan zonder de oorspronkelijke berichten; neem uit de samenvatting van het begin over wat nog geldt. Begin met de stand van het werk: wat af is, waar het gesprek nu mee bezig is en wat de volgende stap is, met de open vragen of taken. Houd daarna vast: het doel van de gebruiker, beslissingen, namen en paden van bestanden, en commando's die werkten of faalden. Schrijf beknopt, in het Nederlands, als lijst met kopjes, in hooguit 600 woorden; neem geen code of tekeningen over die in de bestanden staan. Ga niet verder met de taak en gebruik geen gereedschap: schrijf nu alleen de samenvatting.") });
+            var body = new JsonObject
+            {
+                ["model"] = ModelName,
+                ["messages"] = messages,
+                ["stream"] = false,
+                ["temperature"] = 0.3,
+                ["max_tokens"] = SummaryTokens,
+                // as the conversation's requests: thinking is stopped by the budget, which leaves the prompt as it was
+                ["chat_template_kwargs"] = TemplateKwargs(IsQwen, IsQwen4),
+            };
+            NoThinking(body);
+            var tools = RunTools();
+            if (tools.Count > 0)
+            {
+                body["tools"] = tools;
+                body["tool_choice"] = "none";
+            }
+            if (await CompleteAsync(body, baseUrl, 1800, ct) is not { } answer) return null;
+            if (answer.Read is { } read) AppLog.Info("Gesprek", $"Samenvatting achter het gesprek: {read} tokens gelezen van {used}");
+            return InPlaceSummary(answer.Content, answer.Calls, answer.Finish);
+        }
+        finally
+        {
+            if (hadConversation == null)
+            {
+                runConversation.Value = null;
+                WorkspaceTools.Current = hadFolder;
+                runWeb.Value = hadWeb;
+                runStore = hadStore;
+            }
+        }
+    }
+
+    /// <summary>What a summary asked after the conversation brought: null when the model called a tool or carried on with the task in a
+    /// tool call's own words; a summary that reached the limit without its unfinished line.</summary>
+    public static string? InPlaceSummary(string? content, int calls, string? finish)
+    {
+        if (calls > 0 || content?.Trim() is not { Length: > 0 } raw || LooksLikeTranscript(raw)) return null;
+        if (new[] { "<tool_call", "<function", "<｜DSML", "<|tool" }.Any(m => raw.Contains(m, StringComparison.Ordinal))) return null;
+        var text = finish == "length" ? WithoutCutOffLine(raw) : raw;
+        return text.Length == 0 ? null : text;
     }
 
     // MARK: - request
@@ -1242,19 +1484,37 @@ public sealed class ChatClient(HttpClient? http = null)
     {
         var s = Settings.Shared;
         var tools = new JsonArray();
+        if (RunWeb)
+        {
+            // the shared chat page: the web, the browser, the files of the chosen folder (WebAllows)
+            if (s.WebSearch) foreach (var t in WebTools.Definitions) tools.Add(t!.DeepClone());
+            if (WorkspaceTools.Workspace != null)
+            {
+                foreach (var t in WorkspaceTools.Definitions) tools.Add(t!.DeepClone());
+                if (Sees) tools.Add(WorkspaceTools.ImageDefinition);
+            }
+            if (s.Skills && Skills.All.Count > 0) tools.Add(Skills.Definition);
+            if (WorkspaceTools.Workspace != null) tools.Add(WorkSteps.Definition);
+            if (WebBrowser is { } browser) foreach (var t in browser.Definitions) tools.Add(t!.DeepClone());
+            return tools;
+        }
         if (s.WebSearch) foreach (var t in WebTools.Definitions) tools.Add(t!.DeepClone());
         if (s.WorkspaceTools && WorkspaceTools.Workspace != null)
         {
             foreach (var t in WorkspaceTools.Definitions) tools.Add(t!.DeepClone());
-            if (SeesImages()) tools.Add(WorkspaceTools.ImageDefinition);
+            if (Sees) tools.Add(WorkspaceTools.ImageDefinition);
         }
+        // a Studio agent does its own part in the project folder: no mail, browser, other apps, the app or planned tasks
+        bool agentOfStudio = RunStudio is { IsLead: false };
         // the app's own tools, skills and system management come last: with them off the request starts the same as before
-        if (s.AppTools) foreach (var t in AppTools.Definitions(s.Skills)) tools.Add(t!.DeepClone());
+        if (s.AppTools && !agentOfStudio) foreach (var t in AppTools.Definitions(s.Skills)) tools.Add(t!.DeepClone());
         if (s.Skills && Skills.All.Count > 0) tools.Add(Skills.Definition);
         if (s.SystemManagement) foreach (var t in SystemTools.Definitions) tools.Add(t!.DeepClone());
-        foreach (var set in AgentTools.All.Where(x => x.IsOn))
-            foreach (var t in set.Definitions) tools.Add(t!.DeepClone());
+        if (!agentOfStudio)
+            foreach (var set in AgentTools.All.Where(x => x.IsOn))
+                foreach (var t in set.Definitions) tools.Add(t!.DeepClone());
         if (OffersSteps) tools.Add(WorkSteps.Definition);
+        if (RunStudio is { } studio) foreach (var t in StudioTools.For(studio)) tools.Add(t);
         return tools;
     }
 
@@ -1266,7 +1526,9 @@ public sealed class ChatClient(HttpClient? http = null)
     internal JsonArray RunTools()
     {
         var tools = CurrentTools();
-        if (Tasks != null) tools.Add(TaskTool.Definition);
+        if (RunWeb) return tools;
+        if (Tasks != null && RunStudio is not { IsLead: false }) tools.Add(TaskTool.Definition);
+        if (MemorySection != null) tools.Add(Memory.Definition);
         // connectors: only when one is switched on, and then the tools of those this conversation loaded
         if (Connectors is { } mcp && mcp.Enabled.Count > 0)
         {
@@ -1276,36 +1538,94 @@ public sealed class ChatClient(HttpClient? http = null)
         return tools;
     }
 
+    /// <summary>The memory as this conversation got it at its start: nothing for one that began while it was off, whatever the setting
+    /// is now, so the start of a prompt the engine has read never changes. After a summary it is read anew.</summary>
+    private string? MemorySection
+    {
+        get
+        {
+            if (RunWeb || RunStudio != null || RunConversation is not { } id || runStore?.Find(id) is not { } c || !Memory.BelongsTo(c)) return null;
+            if (c.Notes?.ContainsKey("memory") != true)
+            {
+                bool began = c.Notes?.ContainsKey("promptDate") == true
+                    || (c.Summary == null && c.Messages.Any(m => m.Role == ChatRole.Assistant && (m.Text.Length > 0 || m.ToolCalls.Count > 0)));
+                if (began || !Settings.Shared.Memory) return null;
+            }
+            return FrozenNotes("memory", () => Memory.PromptSection(Memory.All()));
+        }
+    }
+
+    /// <summary>remember: only in the user's own conversations, never in a turn that may have read the web.</summary>
+    private async Task<(string Text, bool Denied)> Remember(ToolCall call, Guid id, ConversationStore store, CancellationToken ct)
+    {
+        if (store.Find(id) is not { } c || !Memory.BelongsTo(c)) return ("Nothing is remembered in this kind of conversation.", true);
+        var s = Settings.Shared;
+        if (!s.Memory) return ("The user has switched the memory off. Nothing was remembered; go on without it.", true);
+        var a = WorkspaceTools.Args(call);
+        var text = Memory.Clean(WorkspaceTools.Str(a, "text") ?? "");
+        if (text.Length <= 3) return ("Error: give text, one sentence to remember.", false);
+        if (Memory.LooksSecret(text)) return ("This looks like a password or a key; those are never remembered. Tell the user.", true);
+        // Windows cannot close the internet for one program, so a command may always have read the web
+        switch (Memory.RuleFor(c, commandsOffline: false))
+        {
+            case Memory.Rule.Refuse:
+                return ("Nothing was remembered: this turn used something that can read the web. Tell the user they can ask it again in a new message.", true);
+            case Memory.Rule.Ask:
+                var approval = new Approval(id, call, L("Onthouden voor latere gesprekken"), text) { EveryTime = true };
+                if (!await Ask(approval, ct)) return ("The user did not want this remembered.", true);
+                break;
+        }
+        try
+        {
+            var item = Memory.Add(text, WorkspaceTools.Str(a, "replaces"), c.DisplayTitle);
+            return ($"Remembered as [{item.Name}]. It goes along with new conversations.", false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { return ("Error: " + e.Message, false); }
+    }
+
     internal JsonArray RequestMessages(IEnumerable<ChatMessage> history, string? summary = null, bool keepThinking = false)
     {
         var s = Settings.Shared;
-        var date = DateTime.Now.ToString("D", AppLanguages.Current.Culture());
-        var system = ChatTexts.Identity(ModelName, date);
+        var memory = MemorySection;   // before the date below: that is how it knows a conversation that already began
+        var system = ChatTexts.Identity(ModelName, FrozenNotes("promptDate", () => TodayText) ?? TodayText);
         if (s.WebSearch)
             system += " " + L("Je kunt het web doorzoeken met web_search en pagina's lezen met fetch_url. Doe dat voor actuele informatie en noem je bronnen met hun URL.");
         // the user's general notes, for every conversation (the folder's notes come after them)
         if (FrozenNotes("general", () => AtomicFile.ReadUtf8(Paths.GeneralNotes) is { Length: > 0 } g ? g : null) is { } general)
             system += "\n\n" + ChatTexts.GeneralNotes + "\n" + TextLimit.Prefix(general, 8000);
-        if (s.WorkspaceTools && WorkspaceTools.Workspace is { } ws)
+        if (s.WorkspaceTools && WorkspaceTools.Workspace is { } current)
         {
+            // the folder as this conversation first had it: another folder chosen later comes as a note at the end
+            var ws = FrozenNotes("promptFolder", () => current) ?? current;
             system += "\n\n" + ChatTexts.Workspace(ws);
             system += " " + ChatTexts.Outside;
             // the user's own notes for this folder and what was learned here, like CLAUDE.md for Claude Code
-            if (FrozenNotes("folder:" + ws, () => WorkspaceNotes.ForPrompt(ws)) is { } text) system += "\n\n" + ChatTexts.FolderNotes + "\n" + text;
+            if (FrozenNotes("folder:" + ws, () => WorkspaceNotes.ForPrompt(ws), (kept, now) => WorkspaceNotes.UserPart(kept) != WorkspaceNotes.UserPart(now)) is { } text) system += "\n\n" + ChatTexts.FolderNotes + "\n" + text;
             var noTools = DeveloperTools.HasDeveloperTools ? "" : " " + ChatTexts.NoDeveloperTools(DeveloperTools.Missing);
-            var look = SeesImages() ? " " + L("Wat een programma met een venster laat zien (een spel, een emulator), controleer je zelf: laat het een screenshot als bestand opslaan en bekijk dat met view_image. Zeg pas dat het werkt als je het resultaat hebt gezien.") : "";
+            var look = Sees ? " " + L("Wat een programma met een venster laat zien (een spel, een emulator), controleer je zelf: laat het een screenshot als bestand opslaan en bekijk dat met view_image. Zeg pas dat het werkt als je het resultaat hebt gezien.") : "";
             system += "\n\n" + ChatTexts.KeepGoing + look + noTools;
         }
         // Instellingen → Systeembeheer: nothing is added while they are off
-        if (s.AppTools) system += "\n\n" + AppTools.PromptSection(s.Skills);
-        if (s.SystemManagement) system += "\n\n" + SystemTools.PromptSection();
+        if (s.AppTools && !RunWeb) system += "\n\n" + AppTools.PromptSection(s.Skills);
+        if (s.SystemManagement && !RunWeb) system += "\n\n" + SystemTools.PromptSection();
         // also as this conversation first saw it: a skill the model rewrites must not change the start of the prompt
         if (s.Skills && FrozenNotes("skills", () => Skills.PromptSection(Skills.All) is { Length: > 0 } t ? t : null) is { } section) system += "\n\n" + section;
-        if (OffersSteps)
+        if (RunWeb ? WorkspaceTools.Workspace != null : OffersSteps)
             system += "\n\n" + L("Werk je aan een taak van drie stappen of meer, zet die dan eerst op met task_list en werk de lijst bij als een stap begint of klaar is. De gebruiker ziet de lijst boven het invoerveld.");
-        foreach (var set in AgentTools.All.Where(x => x.IsOn)) system += "\n\n" + set.PromptSection;
-        if (Connectors?.PromptSection() is { Length: > 0 } connectors) system += "\n\n" + connectors;
+        if (RunWeb)
+        {
+            if (WebBrowser is { } browser) system += "\n\n" + browser.PromptSection;
+            system += "\n\n" + L("Dit gesprek komt van de gedeelde chatpagina: een collega in het netwerk schrijft, niet de eigenaar van de pc. Je hebt het web, de browser en de bestanden in de gekozen map; elke wijziging en elk commando keurt de collega eerst goed. De mail, apps, systeeminstellingen, taken en connectors van de eigenaar zijn hier niet beschikbaar.");
+        }
+        else
+        {
+            if (RunStudio is not { IsLead: false })
+                foreach (var set in AgentTools.All.Where(x => x.IsOn)) system += "\n\n" + set.PromptSection;
+            if (Connectors?.PromptSection() is { Length: > 0 } connectors) system += "\n\n" + connectors;
+        }
         if (s.SystemPrompt.Length > 0) system += "\n\n" + s.SystemPrompt;
+        if (memory != null) system += "\n\n" + memory;
+        if (RunStudio is { } studio) system += "\n\n" + studio.PromptSection;
         if (summary != null)
             system += "\n\n" + L("Samenvatting van het begin van dit gesprek (die berichten zijn weggelaten om ruimte te maken in je context):") + "\n" + summary;
 
@@ -1317,7 +1637,7 @@ public sealed class ChatClient(HttpClient? http = null)
         // pictures out. A conversation of that older version keeps its old looks as text (ChatMessage.LookAsText), as the engine
         // read them.
         var list = history as IList<ChatMessage> ?? history.ToList();
-        bool sees = SeesImages();
+        bool sees = Sees;
         foreach (var m in list)
         {
             switch (m.Role)
@@ -1457,6 +1777,8 @@ public sealed class ChatClient(HttpClient? http = null)
             ["messages"] = RequestMessages(history, summary, keepThinking),
             ["stream"] = true,
             ["stream_options"] = new JsonObject { ["include_usage"] = true },
+            // how far the engine is with reading the conversation, for "Leest het gesprek… 61%"
+            ["return_progress"] = true,
             ["temperature"] = s.Temperature,
             ["top_p"] = 1.0,
             ["max_tokens"] = MaxAnswerTokens,
@@ -1504,11 +1826,15 @@ public sealed class ChatClient(HttpClient? http = null)
         SlotKeeper.At(baseUrl) is not { } keeper ? Task.CompletedTask
         : RunConversation is { } id ? keeper.EnterAsync(id) : keeper.YieldAsync();
 
-    /// <summary>A request without streaming; the answer's text, or null when anything went wrong: the callers go on without it.</summary>
-    private async Task<string?> CompleteAsync(JsonObject body, Uri baseUrl, int timeoutSeconds, CancellationToken ct)
+    /// <summary>An answer without streaming: its text, how many tools it called, why it ended and how many tokens the engine read anew.</summary>
+    private sealed record Reply(string? Content, int Calls, string? Finish, int? Read);
+
+    /// <summary>A request without streaming; null when anything went wrong: the callers go on without it.</summary>
+    private async Task<Reply?> CompleteAsync(JsonObject body, Uri baseUrl, int timeoutSeconds, CancellationToken ct)
     {
         var gate = Gate(baseUrl);
-        if (!await gate.AcquireAsync(RunConversation ?? Guid.NewGuid(), ct).ConfigureAwait(false)) return null;
+        var owner = RunConversation ?? Guid.NewGuid();
+        if (!await gate.AcquireAsync(owner, ct).ConfigureAwait(false)) return null;
         await EnterEngine(baseUrl).ConfigureAwait(false);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
@@ -1518,10 +1844,14 @@ public sealed class ChatClient(HttpClient? http = null)
             using var resp = await http.SendAsync(req, limit.Token).ConfigureAwait(false);
             if ((int)resp.StatusCode != 200) return null;
             var json = JsonNode.Parse(await resp.Content.ReadAsStringAsync(limit.Token).ConfigureAwait(false));
-            return json?["choices"]?[0]?["message"]?["content"] is JsonValue v && v.TryGetValue<string>(out var text) ? text : null;
+            if (json?["choices"]?[0] is not JsonObject choice || choice["message"] is not JsonObject message) return null;
+            return new Reply(message["content"] is JsonValue v && v.TryGetValue<string>(out var text) ? text : null,
+                (message["tool_calls"] as JsonArray)?.Count ?? 0,
+                choice["finish_reason"] is JsonValue f && f.TryGetValue<string>(out var finish) ? finish : null,
+                json["timings"]?["prompt_n"] is JsonValue n && n.TryGetValue<int>(out var read) ? read : null);
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or IOException or InvalidOperationException) { return null; }
-        finally { gate.Release(); }
+        finally { gate.Release(owner); }
     }
 
     internal sealed class StreamResult
@@ -1548,7 +1878,8 @@ public sealed class ChatClient(HttpClient? http = null)
         // the model writes for one conversation at a time; the others wait here (and a stop while waiting is a stop)
         var body = StreamBody(history, summary, thinkingBudget, keepThinking);
         var gate = Gate(baseUrl);
-        if (!await gate.AcquireAsync(RunConversation ?? Guid.NewGuid(), ct).ConfigureAwait(false)) throw new OperationCanceledException(ct);
+        var owner = RunConversation ?? Guid.NewGuid();
+        if (!await gate.AcquireAsync(owner, ct).ConfigureAwait(false)) throw new OperationCanceledException(ct);
         await EnterEngine(baseUrl).ConfigureAwait(false);
         StateChanged?.Invoke();
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -1566,6 +1897,8 @@ public sealed class ChatClient(HttpClient? http = null)
             var result = new StreamResult();
             var calls = new SortedDictionary<int, (string Id, StringBuilder Name, StringBuilder Arguments)>();
             int callChunks = 0;
+            bool reading = false;
+            var shown = -1L;
             await using var stream = await resp.Content.ReadAsStreamAsync(idle.Token).ConfigureAwait(false);
             using var reader = new StreamReader(stream, AtomicFile.Utf8);
             while (await reader.ReadLineAsync(idle.Token).ConfigureAwait(false) is { } line)
@@ -1579,7 +1912,23 @@ public sealed class ChatClient(HttpClient? http = null)
                 catch (JsonException) { continue; }
                 using (json)
                 {
-                    if (json.RootElement.ValueKind == JsonValueKind.Object) ReadChunk(json.RootElement, result, calls, throttle, ref callChunks);
+                    if (json.RootElement.ValueKind != JsonValueKind.Object) continue;
+                    if (StreamError(json.RootElement) is { } problem) throw new ChatEngineException(500, L($"Engine gaf een fout: {problem}"));
+                    switch (ReadingUpdateOf(json.RootElement, reading))
+                    {
+                        case { Text: { } line2 }:
+                            // at most once a second: the engine reports after every batch
+                            if (shown >= 0 && Environment.TickCount64 - shown < 1000) break;
+                            shown = Environment.TickCount64;
+                            reading = true;
+                            throttle.Prepare(line2);
+                            break;
+                        case { Clear: true }:
+                            reading = false;
+                            throttle.Prepare("");
+                            break;
+                    }
+                    ReadChunk(json.RootElement, result, calls, throttle, ref callChunks);
                 }
             }
             result.ToolCalls = [.. calls.Select(kv =>
@@ -1595,7 +1944,55 @@ public sealed class ChatClient(HttpClient? http = null)
         {
             throw new TimeoutException($"The engine did not answer for {RequestTimeout.TotalSeconds:0} s.");
         }
-        finally { gate.Release(); }
+        finally { gate.Release(owner); }
+    }
+
+    /// <summary>The message of an error the engine sends inside the stream ({"error": {"message": …}}), or null.</summary>
+    public static string? StreamError(JsonElement json)
+    {
+        if (json.TryGetProperty("choices", out _) || !json.TryGetProperty("error", out var e)) return null;
+        if (e.ValueKind == JsonValueKind.Object && Text(e, "message") is { Length: > 0 } m) return m;
+        return e.ValueKind == JsonValueKind.String ? e.GetString() : e.GetRawText();
+    }
+
+    /// <summary>"Leest het gesprek… 61%": only for a long read (over 8,000 tokens not in the engine's memory), with what is left at the
+    /// speed so far.</summary>
+    public static string? ReadingText(int total, int cache, int processed, double ms)
+    {
+        int todo = total - cache, done = Math.Max(0, processed - cache);
+        if (todo <= 8_000 || done >= todo) return null;
+        var c = AppLanguages.Current.Culture();
+        int pct = (int)((double)done / todo * 100);
+        var text = L($"Leest het gesprek… {pct}% ({done.ToString("N0", c)} van {todo.ToString("N0", c)} tokens)");
+        if (done > 2_000 && ms > 0)
+        {
+            int left = (int)((todo - done) / (done / (ms / 1000)));
+            text += " · " + (left >= 60 ? L($"nog ongeveer {left / 60} min") : L($"nog ongeveer {Math.Max(1, left)} s"));
+        }
+        return text;
+    }
+
+    /// <summary>What a chunk does to the reading line: show this text, take it away, or nothing (both empty).</summary>
+    public readonly record struct ReadingUpdate(string? Text, bool Clear);
+
+    /// <summary>What a chunk of the stream does to the line "Leest het gesprek…" while the engine reads the prompt. Only what the model
+    /// writes (thinking, text, a tool call, the end) or a read that is done takes it away: an engine sends chunks with nothing in them
+    /// while it reads, and when those took it away "Bezig…" and the line took turns every second or two.</summary>
+    public static ReadingUpdate ReadingUpdateOf(JsonElement json, bool reading)
+    {
+        if (json.TryGetProperty("prompt_progress", out var p) && p.ValueKind == JsonValueKind.Object)
+        {
+            int Int(string key) => (int)(Number(p, key) ?? 0);
+            return ReadingText(Int("total"), Int("cache"), Int("processed"), Number(p, "time_ms") ?? 0) is { } text
+                ? new(text, false) : new(null, reading);
+        }
+        if (!reading || !json.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0) return default;
+        var choice = choices[0];
+        if (choice.ValueKind != JsonValueKind.Object) return default;
+        bool wrote = choice.TryGetProperty("finish_reason", out var f) && f.ValueKind == JsonValueKind.String;
+        if (choice.TryGetProperty("delta", out var d) && d.ValueKind == JsonValueKind.Object)
+            wrote |= Text(d, "content").Length > 0 || Text(d, "reasoning_content").Length > 0 || (d.TryGetProperty("tool_calls", out var t) && t.ValueKind == JsonValueKind.Array);
+        return new(null, wrote);
     }
 
     /// <summary>What a tool call that is still being written will do, from its name and the arguments so far (no whole JSON yet):

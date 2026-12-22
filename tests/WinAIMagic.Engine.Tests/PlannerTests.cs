@@ -249,7 +249,8 @@ public class ThreeTierTests : EngineTest
         Assert.Equal(MemoryPlanner.Fit.Fits, MemoryPlanner.FitFor(byId["inkling-2-mini-q4"], small));
         // Qwen4-35B-A3B (24.7 GB) too: its 11.5 GB of per-layer embeddings stay on the SSD
         Assert.Equal(MemoryPlanner.Fit.Fits, MemoryPlanner.FitFor(byId["qwen4-35b-a3b-q4"], small));
-        foreach (var m in ModelCatalog.Shared.Models.Where(m => m.Id is not ("qwen3.6-35b-a3b-q4" or "qwen3.6-35b-a3b-heretic-q4" or "ministral-3-8b-q4" or "ling-3.0-tiny-q4" or "inkling-2-mini-q4" or "qwen4-35b-a3b-q4")))
+        Assert.Equal(MemoryPlanner.Fit.Fits, MemoryPlanner.FitFor(byId["qwen4-35b-a3b-iq4xs"], small));
+        foreach (var m in ModelCatalog.Shared.Models.Where(m => m.Id is not ("qwen3.6-35b-a3b-q4" or "qwen3.6-35b-a3b-heretic-q4" or "ministral-3-8b-q4" or "ling-3.0-tiny-q4" or "inkling-2-mini-q4" or "qwen4-35b-a3b-q4" or "qwen4-35b-a3b-iq4xs")))
             Assert.Equal(MemoryPlanner.Fit.Streams, MemoryPlanner.FitFor(m, small));
         Assert.Equal(MemoryPlanner.Fit.Fits, MemoryPlanner.FitFor(byId["deepseek-v4.1-flash-compact"], big));
         Assert.Equal(MemoryPlanner.Fit.Streams, MemoryPlanner.FitFor(byId["deepseek-v4.1-flash-q4"], big));
@@ -760,6 +761,24 @@ public class Qwen4Tests : EngineTest
         // a 16 GB card holds a third of the experts; on an 8 GB card they all go to RAM, the card keeps the rest and the context
         Assert.True(MemoryPlanner.Plan(Index, Pc(16, 32), 65_536, false).GpuExperts > 8_000_000_000);
         Assert.Equal(0UL, MemoryPlanner.Plan(Index, Pc(8, 32), 65_536, false).GpuExperts);
+    }
+
+    /// <summary>The smaller Qwen4 (20.5 GB in memory) is for a PC with 32 GB and no card, where the Q4 leaves a context of 8K, and
+    /// for an 8 GB card with 24 GB of RAM, where the Q4 reads from the SSD. Computed plans; not measured on such a PC.</summary>
+    [Fact]
+    public void TheSmallerOneFitsWholeOn32GB()
+    {
+        var small = ModelCatalog.Shared.Model("qwen4-35b-a3b-iq4xs")!;
+        var index = TestModels.IndexOf(small);
+        int Context(GGUFIndex i, SystemInfo s) => MemoryPlanner.ContextSize(i, s, 65_536, false, EngineKind.Llama);
+        var bare = Pc(0, 32);
+        Assert.Equal(65_536, Context(index, bare));
+        Assert.Equal(8_192, Context(Index, bare));
+        Assert.True(MemoryPlanner.Plan(index, bare, 65_536, false).FitsInMemory);
+        var laptop = Pc(8, 24);
+        Assert.Equal(MemoryPlanner.Fit.Fits, MemoryPlanner.FitFor(small, laptop));
+        Assert.Equal(MemoryPlanner.Fit.Streams, MemoryPlanner.FitFor(Qwen4, laptop));
+        Assert.False(small.Recommend);
     }
 
     /// <summary>Not recommended until it is measured on a card: Recommended keeps choosing what it chose.</summary>

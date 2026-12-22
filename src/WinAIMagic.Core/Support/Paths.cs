@@ -49,6 +49,18 @@ public static class Paths
     public static string SpeechLog => Path.Combine(AppData, "speech.log");
     /// <summary>What went wrong in the app itself: an exception with its stack, one after the other.</summary>
     public static string CrashLog => Path.Combine(AppData, "crash.log");
+    /// <summary>The app's own log: the errors the user saw, and when the app started (AppLog).</summary>
+    public static string AppLog => Path.Combine(AppData, "app.log");
+    /// <summary>The log of the Studio's second engine.</summary>
+    public static string EngineStudioLog => Path.Combine(AppData, "engine-studio.log");
+    /// <summary>The Studio's roles, one Markdown file each, and the lessons for every project.</summary>
+    public static string StudioRoles => Path.Combine(AppData, "Studio");
+    /// <summary>The copies of a project in which agents try the same step (git worktrees).</summary>
+    public static string StudioAttempts => Path.Combine(AppData, "StudioAttempts");
+    /// <summary>What the user wants remembered, one Markdown file per thing (Memory).</summary>
+    public static string Memory => Path.Combine(AppData, "Geheugen");
+    /// <summary>The work folders as they were before the steps of the last 30 days (FileSnapshots).</summary>
+    public static string Snapshots => Path.Combine(AppData, "Snapshots");
     public static string GeneralNotes => Path.Combine(AppData, "WINAIMAGIC.md");
 
     /// <summary>The user's own skills (a folder per skill with SKILL.md); one with the name of a built-in skill replaces it.</summary>

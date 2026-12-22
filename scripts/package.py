@@ -117,6 +117,19 @@ def python():
             shutil.rmtree(junk, ignore_errors=True)
 
 
+MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files
+(the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR
+ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH
+THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."""
+
+
 def notices():
     parts = ["# Third party notices\n\nWinAIMagic includes the following software.\n"]
     sources = [("Local engine (fork)", ROOT / "engine/tiered/LICENSE"),
@@ -144,6 +157,19 @@ def notices():
                  "engine) is published by OpenAI under the MIT licence.\n")
     parts.append("\n## NVIDIA CUDA Toolkit runtime libraries\n\ncuBLAS and cuBLASLt are redistributed under the NVIDIA CUDA Toolkit EULA "
                  "(Attachment A). They are used only by this application.\n")
+    # the search index over the conversations
+    apache = next((ENGINE / "python/Lib/site-packages").glob("requests-*.dist-info/**/LICENSE"), None)
+    parts.append("\n## SQLite (search in the conversations)\n\nSQLite is in the public domain. Microsoft.Data.Sqlite: Copyright (c) "
+                 f"Microsoft Corporation, MIT licence:\n\n```\n{MIT}\n```\n\nSQLitePCLRaw: Copyright 2014-2024 SourceGear, LLC, Apache License 2.0"
+                 + (f":\n\n```\n{apache.read_text(encoding='utf-8', errors='replace').strip()}\n```\n" if apache else
+                    " (https://www.apache.org/licenses/LICENSE-2.0).\n"))
+    parts.append("\n## Ideas of other projects\n\nNone of their code is in WinAIMagic; all are under the MIT licence.\n\n"
+                 "- The files of the memory and the search index follow the design of agent-memory "
+                 "(https://github.com/tigerless-labs/agent-memory), Copyright (c) 2026 Tigerless Labs.\n"
+                 "- The folders with keys and passwords that commands may not name follow sandbox-shell "
+                 "(https://github.com/agentic-dev3o/sandbox-shell), Copyright (c) 2026 dev3o, and osaurus "
+                 "(https://github.com/osaurus-ai/osaurus), Copyright (c) 2026 Osaurus, Inc.\n"
+                 "- Snapshots of the work folder around each step follow grux (https://github.com/dotcomjack/grux), Copyright (c) 2026 DotcomJack.\n")
     parts.append("\n## Python packages\n\nnumpy, jinja2, regex, pyyaml, pillow, psutil, jsonschema, tqdm, requests: "
                  "their licences are in engine\\python\\Lib\\site-packages\\*.dist-info.\n")
     (APP / "THIRD_PARTY_NOTICES.md").write_text("".join(parts), encoding="utf-8")

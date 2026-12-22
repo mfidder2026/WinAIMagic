@@ -75,6 +75,12 @@ public static partial class LogLine
         return LogKind.Info;
     }
 
+    [GeneratedRegex(@"^\d{4}-\d\d-\d\dT\S+ \[(\w+)\] ", RegexOptions.CultureInvariant)]
+    private static partial Regex AppLine();
+
+    /// <summary>A line of the app's own log says itself what it is; the lines below it belong to it.</summary>
+    public static LogKind KindOfApp(string line) => AppLine().Match(line) is { Success: true } m ? (m.Groups[1].Value == "FOUT" ? LogKind.Error : LogKind.App) : LogKind.Detail;
+
     /// <summary>The model's metadata dump: noise, and it carries the file's original names. Not in the tail, not on the Logboek page.</summary>
     public static bool IsNoise(string line) =>
         line.Contains("llama_model_loader:", StringComparison.Ordinal) || line.Contains("print_info: general.", StringComparison.Ordinal)

@@ -46,6 +46,23 @@ public sealed class Settings : INotifyPropertyChanged
     public string Host { get => Get("127.0.0.1"); set => Set(value); }
     public int Port { get => Get(8080); set => Set(value); }
     [Secret] public string ApiKey { get => Get(""); set => Set(value); }
+    // Instellingen → Delen
+    /// <summary>Share the model on the local network: a chat page and /v1 for colleagues and VS Code.</summary>
+    public bool ShareEnabled { get => Get(false); set => Set(value); }
+    public int SharePort { get => Get(8090); set => Set(value); }
+    /// <summary>The access code colleagues type once, and VS Code uses as its API key.</summary>
+    [Secret] public string ShareCode { get => Get(""); set => Set(value); }
+    /// <summary>The name the chat page shows (empty: WinAIMagic); the logo is a file in the data folder.</summary>
+    public string ShareName { get => Get(""); set => Set(value); }
+    /// <summary>The folders a web conversation may work in (one per line), with every folder inside them.</summary>
+    public string ShareFolders { get => Get(""); set => Set(value); }
+    /// <summary>The owner's own phone over Tailscale (Delen → Je telefoon): all conversations, all tools.</summary>
+    public bool SharePhone { get => Get(false); set => Set(value); }
+    /// <summary>The phone also over the PC's own network, without Tailscale. Off unless the owner turns it on: the page is plain
+    /// HTTP there, so the phone's key crosses the network unencrypted.</summary>
+    public bool SharePhoneLan { get => Get(false); set => Set(value); }
+    /// <summary>The paired phones as JSON (OwnerDevice): of each key only the SHA-256.</summary>
+    public string ShareDevices { get => Get(""); set => Set(value); }
     public int ContextSize { get => Get(65_536); set => Set(value); }
     public bool Vision { get => Get(true); set => Set(value); }
     /// <summary>The size chosen on the image page, "768x768"; empty: what suits this PC.</summary>
@@ -89,15 +106,35 @@ public sealed class Settings : INotifyPropertyChanged
     /// <summary>The folder the model may work in (files and commands), and whether that is on.</summary>
     public string Workspace { get => Get(""); set => Set(value); }
     public bool WorkspaceTools { get => Get(true); set => Set(value); }
+    /// <summary>No pause after 200 steps: the model works on until it is done or the user stops it.</summary>
+    public bool NoStepLimit { get => Get(false); set => Set(value); }
     /// <summary>The working folder's files beside the chat (a developer view), and how wide that panel is.</summary>
     public bool FilesPanel { get => Get(false); set => Set(value); }
     public double FilesPanelWidth { get => Get(380.0); set => Set(value); }
+    /// <summary>How high the folder is in that panel, when a file is open below it (0: a part of the panel).</summary>
+    public double FilesPanelTree { get => Get(0.0); set => Set(value); }
+    /// <summary>The pane of Instellingen that was open last (SettingsDialog.Panes).</summary>
+    public string SettingsPane { get => Get("chat"); set => Set(value); }
     /// <summary>The project open in the documents module.</summary>
     public string DocumentFolder { get => Get(""); set => Set(value); }
     /// <summary>The folders of the projects, one per line.</summary>
     public string DocumentProjects { get => Get(""); set => Set(value); }
     /// <summary>WINAIMAGIC.md in the work folder keeps what the model learned.</summary>
     public bool LearnFromChats { get => Get(true); set => Set(value); }
+    /// <summary>Remember things across conversations (Memory), in Markdown files. Off until the user switches it on.</summary>
+    public bool Memory { get => Get(false); set => Set(value); }
+    /// <summary>Commands of the model run behind a fence (CommandSandbox): Windows lets them write only in the work folder and in temporary
+    /// folders of the app's own. A command that names a place with keys, passwords or mail is not run (only a check on its words).</summary>
+    public bool SandboxCommands { get => Get(true); set => Set(value); }
+    /// <summary>A snapshot of the work folder before and after each step that changes files (FileSnapshots), to put them back.</summary>
+    public bool FileSnapshots { get => Get(true); set => Set(value); }
+    /// <summary>The Studio: the second model for the design and the review (empty: the team's own model for every role), how many
+    /// answers the team's engine writes at once, whether the agents work without cards, and per role the model the user chose
+    /// ("programmeur=review", one per line).</summary>
+    public string StudioReviewModel { get => Get(""); set => Set(value); }
+    public int StudioSlots { get => Get(4); set => Set(value); }
+    public bool StudioAutonomous { get => Get(true); set => Set(value); }
+    public string StudioRoleModels { get => Get(""); set => Set(value); }
     /// <summary>What the model may do in the work folder, per kind of action: "allow", "ask" or "deny".</summary>
     public string RightRead { get => Get("allow"); set => Set(value); }
     public string RightWrite { get => Get("ask"); set => Set(value); }

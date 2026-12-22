@@ -17,9 +17,10 @@ public partial class App : Application
         TaskScheduler.UnobservedTaskException += (_, e) => { Log(e.Exception); e.SetObserved(); };
     }
 
-    /// <summary>What brought the app down stays readable: crash.log in the data folder.</summary>
+    /// <summary>What brought the app down stays readable: crash.log in the data folder, and one line in the app's log.</summary>
     public static void Log(Exception? e)
     {
+        if (e != null) AppLog.Error("App", $"{e.Message} ({e.GetType().Name})");
         try { File.AppendAllText(Paths.CrashLog, $"{DateTime.Now:s} {e}{Environment.NewLine}{Environment.NewLine}"); }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
     }
@@ -28,6 +29,7 @@ public partial class App : Application
     {
         TakeModelFolderFromSetup();
         var state = new AppState();
+        state.StartLog();
         window = new ShellWindow(state, args);
         Program.Woken += () => state.Ui.TryEnqueue(() => window.ShowFromTray());
         window.Activate();

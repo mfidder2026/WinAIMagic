@@ -412,7 +412,7 @@ public class ChatRequestTests : ChatTest
         var body = engine.CompleteRequests[0];
         Assert.False(body["stream"]!.GetValue<bool>());
         Assert.Equal(0.3, body["temperature"]!.GetValue<double>());
-        Assert.Equal(2000, body["max_tokens"]!.GetValue<int>());
+        Assert.Equal(3000, body["max_tokens"]!.GetValue<int>());
         Assert.False(body["chat_template_kwargs"]!["enable_thinking"]!.GetValue<bool>());
         Assert.Equal(0, body["thinking_budget_tokens"]!.GetValue<int>());
         Assert.Contains("Je vat een gesprek samen", body["messages"]![0]!["content"]!.GetValue<string>());

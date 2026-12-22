@@ -123,15 +123,15 @@ public class CatalogTests : EngineTest
     [Fact]
     public void CatalogLoads()
     {
-        Assert.Equal(13, C.Models.Count);
+        Assert.Equal(16, C.Models.Count);
         foreach (var m in C.Models)
         {
             Assert.NotEmpty(m.Files);
             Assert.NotNull(m.Memory);
             if (m.Family != "minimax")
             {
-                // Ling reads text only: its makers publish no image part
-                if (m.Family != "ling") Assert.NotNull(C.VisionFor(m));
+                // Ling and Qwen3-Coder-Next read text only: their makers publish no image part
+                if (m.Family != "ling" && m.Id != "qwen3-coder-next-q4") Assert.NotNull(C.VisionFor(m));
                 Assert.NotNull(m.Dense);
             }
             // llama.cpp finds the other shards from the first one's name: <prefix>-0000N-of-0000M.gguf
@@ -157,7 +157,7 @@ public class CatalogTests : EngineTest
     {
         foreach (var m in C.Models)
         {
-            Assert.True(new[] { "DeepSeek-V4.1-Flash", "GLM-5.3-Flash", "MiniMax-M3.1-Flash", "Qwen4-35B-A3B", "Qwen3.8-Flash-Next", "Qwen3.6-35B-A3B", "Ministral-3-8B", "Ling-3.0-tiny", "Inkling-2-Mini" }.Any(m.Name.StartsWith), m.Name);
+            Assert.True(new[] { "DeepSeek-V4.1-Flash", "GLM-5.3-Flash", "MiniMax-M3.1-Flash", "Qwen4-35B-A3B", "Qwen3.8-Flash-Next", "Qwen3.6-35B-A3B", "Ministral-3-8B", "Ling-3.0-tiny", "Inkling-2-Mini", "Qwen3-Coder-Next" }.Any(m.Name.StartsWith), m.Name);
             Assert.All(m.Files, f => Assert.StartsWith(m.Id, f.Local));
         }
     }
@@ -210,7 +210,9 @@ public class CatalogTests : EngineTest
         Assert.Null(C.VisionFor(C.Model("minimax-m3.1-flash-compact")!));
         foreach (var f in C.TieredVision.SelectMany(v => v.Files))
         {
-            Assert.Matches("^[0-9a-f]{64}$", Assert.Single(f.Sha256));
+            // MiniMax's come from a second place since the first maker took them down: either checksum is right
+            Assert.All(f.Sha256, s => Assert.Matches("^[0-9a-f]{64}$", s));
+            Assert.InRange(f.Sha256.Count, 1, 2);
             Assert.Matches("/resolve/[0-9a-f]{40}/", f.Url);
             Assert.True(f.Size > 0);
         }

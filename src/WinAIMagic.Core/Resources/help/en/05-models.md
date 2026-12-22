@@ -16,6 +16,8 @@ A large model does not have to fit in memory entirely here. Each card says for t
 | **Q4** | Closer to the original weights, but larger: the most used experts sit on the graphics card, the rest in RAM or on the SSD. |
 | **MTP** | GLM and Qwen guess the next tokens ahead; the same answers, written faster. Only with a graphics card: on the processor alone it made ordinary text slower. On/off under Settings → Engine. Below it, **Write repeated text faster**: text already in the conversation, such as code the model changes, is written in large pieces at once, also with the models without MTP (DeepSeek, Qwen3.6, Ministral, Ling), as long as the model fits whole in VRAM and RAM. |
 
+**Qwen4-35B-A3B** comes in two sizes: the **Q4** and the smaller **IQ4_XS**, which answers almost as well. The smaller one is for a PC with little memory: without a graphics card and with 32 GB of RAM it fits in memory with a long conversation (65,536 tokens), the Q4 there only with a short one (8,192). With an 8 GB card and 24 GB of RAM it fits too, while the Q4 streams from the SSD. This was computed, not measured. With more memory, choose the Q4.
+
 ## Two engines
 The **main engine** divides a large model over VRAM, RAM and SSD. The **second engine** runs smaller models, the fast model, and the limited mode on a PC with little VRAM.
 

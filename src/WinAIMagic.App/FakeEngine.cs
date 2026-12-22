@@ -166,7 +166,33 @@ internal static class FakeEngine
         int delay = ask.Contains("traag") ? 120 : 25;
         int tokens = ask.Contains("rood") ? 62_000 : ask.Contains("amber") ? 50_000 : 9_100 + tools * 700;
         string finish = "stop";
-        if (ask.Contains("stappen") && tools < 6)
+        if (ask.Contains("teamproef"))
+        {
+            // the Studio's director: three agents at once (one with two attempts), then it waits for them (--team=folder)
+            (string Tool, string Args)[] steps =
+            [
+                ("start_agent", "{\"role\":\"ontwerper\",\"task\":\"agentproef: vul DESIGN.md aan met de laatste ronde.\"}"),
+                ("start_agent", "{\"role\":\"programmeur\",\"task\":\"agentproef traag: schrijf het spelscherm en de besturing.\"}"),
+                ("start_agent", "{\"role\":\"tester\",\"task\":\"agentproef fout: speel het spel en vul TESTREPORT.md in.\"}"),
+                ("wait_for_agents", "{}"),
+            ];
+            if (tools < steps.Length)
+            {
+                if (tools == 0) await Words(s, "reasoning_content", "Het ontwerp staat er; ik zet het team aan het werk.", delay);
+                await ToolCall(s, steps[tools].Tool, steps[tools].Args, $"call_d{tools}");
+                finish = "tool_calls";
+            }
+            else await Words(s, "content", "KLAAR: ronde 3 bouwt en is getest.", delay);
+        }
+        else if (ask.Contains("agentproef") && tools < (ask.Contains("traag") ? 12 : 2))
+        {
+            await Words(s, "reasoning_content", $"Stap {tools + 1}: ik lees wat er al staat voordat ik iets verander.", delay);
+            await ToolCall(s, "list_dir", "{\"path\":\".\"}", $"call_a{tools}");
+            finish = "tool_calls";
+        }
+        else if (ask.Contains("agentproef"))
+            await Words(s, "content", "KLAAR: het bestand is bijgewerkt en het project bouwt.", delay);
+        else if (ask.Contains("stappen") && tools < 6)
         {
             await Words(s, "reasoning_content", $"Stap {tools + 1}: ik bekijk wat er in de map staat.", delay);
             await ToolCall(s, "list_dir", "{\"path\":\".\"}", $"call_{tools}");

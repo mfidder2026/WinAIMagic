@@ -83,7 +83,25 @@ public class SkillsTests : ChatTest
                 if (command == null || t.Contains("werkt niet")) continue;
                 command = System.Text.RegularExpressions.Regex.Replace(command, "<[^>]+>", "x");
                 Assert.True(SystemTools.IsReadOnly(command), $"{s.Name}: {command}");
+                Assert.True(SecretNames.In(command) == null, $"{s.Name}: {command}");
             }
+    }
+
+    /// <summary>Reading the PC works with the fence on, but not a place with keys: not from system_read, and not from the check of a plan,
+    /// which runs before the user has seen it.</summary>
+    [Fact]
+    public async Task ReadingWorksBehindTheFence()
+    {
+        foreach (var c in new[] { "Get-Process | Select-Object -First 3", "powercfg /getactivescheme", @"Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name WallPaper", "Get-PSDrive C" })
+        {
+            var r = await SystemTools.ReadAsync(c, 60);
+            Assert.True(r.Ok && r.Output.Length > 0, $"{c}: {r.Output}");
+        }
+        const string key = @"Get-Content ~\.ssh\wam-bestaat-niet";
+        Assert.Contains("not run", (await SystemTools.ReadAsync(key)).Output);
+        Assert.Contains("not run", (await SystemTools.Preview([new SystemTools.Step("x", key, "x", "x", false)]))[0]);
+        Settings.Shared.SandboxCommands = false;
+        Assert.DoesNotContain("not run", (await SystemTools.ReadAsync(key)).Output);
     }
 
     /// <summary>Only the names go in the prompt, sorted; off means the same prompt and tools as before.</summary>

@@ -344,6 +344,11 @@ public static class SystemTools
         return (Clean(output), ExitCode(output) == 0);
     }
 
+    /// <summary>A command of system_read or a check of a plan: it reads the PC and changes nothing.
+    /// With the fence on it does not read a place with keys or passwords (SecretNames), like the commands in the work folder.</summary>
+    public static Task<(string Output, bool Ok)> ReadAsync(string command, int timeout = 120, CancellationToken ct = default) =>
+        Settings.Shared.SandboxCommands && SecretNames.In(command) is { } secret ? Task.FromResult((SecretNames.Refused(secret), false)) : RunUser(command, timeout, ct);
+
     /// <summary>The restore point before an admin plan. Checkpoint-Computer is only in Windows PowerShell 5.1, so it runs there.
     /// Windows makes at most one per 24 hours; then it only warns, and the step counts as done.</summary>
     public static string RestorePointCommand =>
@@ -548,7 +553,7 @@ public static class SystemTools
         {
             if (s.Check.Length > 0 && ReadableCheck(s.Check) is { } check)
             {
-                var r = await RunUser(check, 20, ct).ConfigureAwait(false);
+                var r = await ReadAsync(check, 20, ct).ConfigureAwait(false);
                 // a value that is not there yet gives PowerShell's whole error: its first line says enough
                 var first = r.Output.Split('\n')[0].Trim();
                 output.Add(r.Output.Length == 0 ? L("(leeg)") : r.Ok ? r.Output : L($"(niet te lezen: {TextLimit.Prefix(first, 160)})"));
@@ -579,7 +584,7 @@ public static class SystemTools
             if (await Export(key, Path.Combine(dir, file)).ConfigureAwait(false)) change.Exports[key] = file;
         }
         for (int i = 0; i < steps.Count; i++)
-            if (steps[i].Check.Length > 0) change.Results[i].Before = (await RunUser(steps[i].Check, 30, ct).ConfigureAwait(false)).Output;
+            if (steps[i].Check.Length > 0) change.Results[i].Before = (await ReadAsync(steps[i].Check, 30, ct).ConfigureAwait(false)).Output;
         var (ran, made) = await RunInOrder(steps.Select(s => (s.Apply, s.Admin)).ToList(), change.Snapshot, ct).ConfigureAwait(false);
         if (made is { } m) change.Snapshot = m;
         for (int i = 0; i < ran.Length; i++)
@@ -588,7 +593,7 @@ public static class SystemTools
             change.Results[i].Ran = true;
             change.Results[i].Ok = r.Ok;
             change.Results[i].Output = r.Output;
-            if (steps[i].Check.Length > 0) change.Results[i].After = (await RunUser(steps[i].Check, 30, ct).ConfigureAwait(false)).Output;
+            if (steps[i].Check.Length > 0) change.Results[i].After = (await ReadAsync(steps[i].Check, 30, ct).ConfigureAwait(false)).Output;
         }
         Save(change, folder);
         return change;
@@ -671,7 +676,7 @@ public static class SystemTools
         {
             var s = change.Steps[i];
             if (!change.Results[i].Ran || s.Check.Length == 0) continue;
-            var now = (await RunUser(s.Check, 30, ct).ConfigureAwait(false)).Output;
+            var now = (await ReadAsync(s.Check, 30, ct).ConfigureAwait(false)).Output;
             var before = change.Results[i].Before;
             lines.Add($"{i + 1}. check: " + (now == before ? $"back to \"{TextLimit.Prefix(before, 200)}\"" : $"now \"{TextLimit.Prefix(now, 200)}\", before it was \"{TextLimit.Prefix(before, 200)}\""));
         }

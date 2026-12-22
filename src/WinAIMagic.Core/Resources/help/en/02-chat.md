@@ -1,7 +1,7 @@
 ---
 title: Chat
 icon: Chat
-keywords: addition correction queue send now typing while conversation question thinking temperature system prompt context summary go on image paste copy stop new conversation delete trash screenshot watch along error repeated stuck
+keywords: addition correction queue send now typing while conversation question thinking temperature system prompt context summary go on image paste copy stop new conversation delete trash screenshot watch along memory remember search code colours slower error repeated stuck
 ---
 ## Asking a question
 Type your question at the bottom and press **Enter**. **Shift+Enter** starts a new line. The answer appears while the model writes; **Stop** breaks it off.
@@ -17,6 +17,13 @@ While the model works you can still type, as in Claude. **Enter** (or the arrow)
 ## Managing conversations
 - **New conversation**: **New conversation** at the top of the conversations in the sidebar, the pencil at the top, or Ctrl+N. There is no maximum; the list scrolls.
 - **Delete**: move over a conversation and click the trash can, or select it and press Delete (also with a right-click). The app asks first. Stop a conversation that is busy first.
+- **Search**: type in **Search all conversations** in the sidebar (Ctrl+Shift+F). The app searches titles, questions and answers, also for a half-typed last word; accents and capitals do not matter. A click opens the conversation at that message. Tool output and thoughts are left out. The index is only on this PC, and a deleted conversation leaves it at once.
+
+## Memory
+Under **Settings → Memory** you let the model remember things across conversations; it is off until you do. Say for example *remember that I use KickAssembler*. Each memory is a readable Markdown file. That screen shows them all; there you change the text or make the model forget one (the file goes to the Recycle Bin).
+- A new conversation gets the memories. One already under way does not change, not even when you switch the memory on or off.
+- In a turn that could read the web (web, browser, mail, connectors, and commands, because those can always reach the internet) the model remembers nothing. If that happened earlier in the conversation, or it read a file, the app first asks whether the sentence may be kept.
+- Not in shared chats, Telegram, tasks and the Studio. What looks like a password or a key is refused.
 
 ## Buttons below the input field
 | Button | What it does |
@@ -26,6 +33,9 @@ While the model works you can still type, as in Claude. **Enter** (or the arrow)
 | Web | The model may search the web and read pages. |
 | Work folder | Choose a folder the model may work in. |
 | R W X | The rights in that folder: read, write, execute. |
+
+## Code in colour
+Code in an answer gets colours, also while the model is still writing: PowerShell, C#, Python, JavaScript, C, Rust, SQL, JSON, HTML and more, and also 6502 assembler (Kick Assembler, ACME, ca65) and Commodore BASIC. The language comes from the label above the block; without a label the code stays white. **Copy** gives plain text without colours.
 
 ## Context and summarizing
 At the top of the conversation a meter shows how much of the context the conversation uses. At 80% the app first shortens long old tool output (files read, command output): the model gets its start and end, and the rest of the conversation stays word for word. If that is not enough, the model summarizes the start; the messages stay visible. **Summarize now** in the meter does it at once.
@@ -47,6 +57,6 @@ Local models sometimes stop halfway. The app notices and tells the model to go o
 ## Settings for answers
 Under **Settings → Chat**: thinking level, how long the model may think at most (16,000 tokens by default), temperature (higher is more creative) and your own system prompt.
 
-> General notes the model should know in every conversation go in WINAIMAGIC.md: Settings → Chat → **Open file**.
+> General notes the model should know in every conversation go in WINAIMAGIC.md: Settings → Chat → System prompt → **Open file**.
 
 Conversations are kept on this PC. Delete one with a right click in the sidebar.

@@ -375,6 +375,24 @@ public sealed partial class Composer : Grid
             Refresh();
             return;
         }
+        if (app.Store.Find(id) is { StudioRole: not null } member)
+        {
+            // the Studio's director or an agent goes on in its role; the text stays in the field until both engines are there
+            var (said, images) = (box.Text.Trim(), attachments.ToList());
+            waitingForModel = true;
+            Refresh();
+            bool gone = await app.SendToTeam(said, images, member);
+            waitingForModel = false;
+            if (gone)
+            {
+                if (box.Text.Trim() == said) box.Text = "";
+                attachments.RemoveAll(images.Contains);
+                ShowAttachments();
+                sent();
+            }
+            Refresh();
+            return;
+        }
         if (!app.EngineState.IsRunning)
         {
             // load the model first; the question waits in the field and goes as soon as the model is there

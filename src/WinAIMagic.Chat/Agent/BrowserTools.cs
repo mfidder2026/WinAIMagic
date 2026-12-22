@@ -29,6 +29,9 @@ public interface IBrowserHost
 public sealed class BrowserTools : IAgentToolSet
 {
     public static BrowserTools Shared { get; } = new();
+    /// <summary>The browser of the shared chat page (Instellingen → Delen): a private window of its own. In the owner's window a colleague
+    /// would be logged in wherever the owner is.</summary>
+    public static BrowserTools ForColleagues { get; } = new();
 
     public IReadOnlySet<string> Names { get; } = new HashSet<string> { "browser_open", "browser_read", "browser_click", "browser_type", "browser_back" };
     public bool IsOn => (Settings.Shared.FeatureBrowser || ForTests) && Host != null;

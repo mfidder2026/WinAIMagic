@@ -35,6 +35,15 @@ public class EngineLogTests : EngineTest
         Assert.Equal(LogKind.Info, LogLine.Kind("sampler: temp 0.6, low priority off"));
     }
 
+    /// <summary>app.log says itself what a line is: an [info] that holds the word "error" is none.</summary>
+    [Fact]
+    public void ALineOfTheAppsLogSaysItselfWhatItIs()
+    {
+        Assert.Equal(LogKind.Error, LogLine.KindOfApp("2026-12-22T10:00:00+01:00 [FOUT] Gesprek: het model antwoordt niet"));
+        Assert.Equal(LogKind.App, LogLine.KindOfApp("2026-12-22T10:00:00+01:00 [info] Studio: error.txt niet gelezen"));
+        Assert.Equal(LogKind.Detail, LogLine.KindOfApp("    failed to load model"));
+    }
+
     [Fact]
     public void TheLogFollowerReadsOnlyWhatIsNew()
     {

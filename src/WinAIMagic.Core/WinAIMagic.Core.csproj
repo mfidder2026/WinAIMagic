@@ -18,5 +18,7 @@
     <!-- skills/<name>/SKILL.md and help/<language>/<NN-id>.md, read with BundledTexts -->
     <EmbeddedResource Include="Resources\skills\**\SKILL.md" LogicalName="skills/%(RecursiveDir)SKILL.md" />
     <EmbeddedResource Include="Resources\help\**\*.md" LogicalName="help/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- the chat page of Instellingen → Delen -->
+    <EmbeddedResource Include="Resources\web\index.html" LogicalName="web/index.html" />
   </ItemGroup>
 </Project>

@@ -16,6 +16,8 @@ Een groot model hoeft hier niet helemaal in het geheugen te passen. Elke kaart z
 | **Q4** | Dichter bij de originele gewichten, maar groter: de meest gebruikte experts staan op de videokaart, de rest in het RAM of op de SSD. |
 | **MTP** | GLM en Qwen raden de volgende tokens vooraf; dezelfde antwoorden, sneller schrijven. Alleen met een videokaart: op de processor alleen maakte het gewone tekst langzamer. Aan/uit onder Instellingen → Engine. Daaronder **Herhaalde tekst sneller schrijven**: tekst die al in het gesprek staat, zoals code die het model aanpast, schrijft het in grote stukken tegelijk, ook bij de modellen zonder MTP (DeepSeek, Qwen3.6, Ministral, Ling), zolang het model helemaal in VRAM en RAM past. |
 
+**Qwen4-35B-A3B** is er in twee maten: de **Q4** en de kleinere **IQ4_XS**, die bijna even goed antwoordt. De kleinere is er voor een pc met weinig geheugen: zonder videokaart en met 32 GB RAM past hij met een lang gesprek (65.536 tokens) helemaal in het geheugen, de Q4 daar alleen met een kort (8.192). Met een kaart van 8 GB en 24 GB RAM past hij ook, en streamt de Q4 van de SSD. Dit is berekend, niet gemeten. Heb je meer geheugen, kies dan de Q4.
+
 ## Twee engines
 De **hoofdengine** verdeelt een groot model over VRAM, RAM en SSD. De **tweede engine** draait kleinere modellen, het snelle model en de beperkte modus op een pc met weinig VRAM.
 

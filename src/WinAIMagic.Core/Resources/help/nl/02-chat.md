@@ -1,7 +1,7 @@
 ---
 title: Chatten
 icon: Chat
-keywords: aanvulling correctie wachtrij nu sturen typen terwijl gesprek vraag denken nadenken temperatuur systeemprompt context samenvatting ga door afbeelding plakken kopiëren stop nieuw gesprek verwijderen prullenbak schermafdruk screenshot meekijken fout foutmelding herhaald vastlopen
+keywords: aanvulling correctie wachtrij nu sturen typen terwijl gesprek vraag denken nadenken temperatuur systeemprompt context samenvatting ga door afbeelding plakken kopiëren stop nieuw gesprek verwijderen prullenbak schermafdruk screenshot meekijken geheugen onthouden zoeken code kleuren trager fout foutmelding herhaald vastlopen
 ---
 ## Een vraag stellen
 Typ je vraag onderin en druk op **Enter**. Met **Shift+Enter** begin je een nieuwe regel. Het antwoord verschijnt terwijl het model schrijft; **Stop** breekt het af.
@@ -17,6 +17,13 @@ Werkt het model nog, dan kun je toch typen, zoals in Claude. **Enter** (of de pi
 ## Gesprekken beheren
 - **Nieuw gesprek**: **Nieuw gesprek** bovenaan de gesprekken in de zijbalk, het potlood bovenaan, of Ctrl+N. Er is geen maximum; de lijst scrolt.
 - **Verwijderen**: beweeg over een gesprek en klik op de prullenbak, of selecteer het en druk op Delete (ook met een rechtermuisklik). De app vraagt eerst of je het zeker weet. Een gesprek dat bezig is, stop je eerst.
+- **Zoeken**: typ in **Zoek in alle gesprekken** in de zijbalk (Ctrl+Shift+F). De app zoekt in titels, vragen en antwoorden, ook op een half laatste woord; accenten en hoofdletters maken niet uit. Een klik opent het gesprek bij dat bericht. Gereedschapsuitvoer en gedachten doen niet mee. De zoekindex staat alleen op deze pc, en een verwijderd gesprek gaat er meteen uit.
+
+## Geheugen
+Onder **Instellingen → Geheugen** zet je aan dat het model dingen onthoudt over gesprekken heen; het staat uit tot je dat doet. Zeg bijvoorbeeld *onthoud dat ik KickAssembler gebruik*. Elke herinnering is een leesbaar Markdown-bestand. In dat scherm zie je ze allemaal, pas je de tekst aan of laat je het model er een vergeten (het bestand gaat naar de prullenbak).
+- Een nieuw gesprek krijgt de herinneringen mee. Een gesprek dat al loopt verandert niet, ook niet als je het geheugen aan- of uitzet.
+- In een beurt die het web kon lezen (web, browser, mail, connectors, en commando's, want die kunnen altijd het internet op) onthoudt het model niets. Gebeurde dat eerder in het gesprek, of las het een bestand, dan vraagt de app eerst of de zin bewaard mag worden.
+- Niet in gedeelde chats, Telegram, taken en de Studio. Wat op een wachtwoord of sleutel lijkt, wordt geweigerd.
 
 ## Knoppen onder het invoerveld
 | Knop | Wat het doet |
@@ -26,6 +33,9 @@ Werkt het model nog, dan kun je toch typen, zoals in Claude. **Enter** (of de pi
 | Web | Het model mag het web doorzoeken en pagina's lezen. |
 | Werkmap | Kies een map waarin het model mag werken. |
 | L S U | De rechten in die map: lezen, schrijven, uitvoeren. |
+
+## Code in kleur
+Code in een antwoord krijgt kleuren, ook terwijl het model nog schrijft: onder meer PowerShell, C#, Python, JavaScript, C, Rust, SQL, JSON en HTML, en ook 6502-assembler (Kick Assembler, ACME, ca65) en Commodore BASIC. De taal komt uit het label boven het blok; zonder label blijft de code wit. **Kopieer** geeft gewone tekst zonder kleuren.
 
 ## Context en samenvatten
 Bovenin het gesprek laat een meter zien hoeveel van de context het gesprek gebruikt. Bij 80% kort de app eerst lange oude uitvoer van gereedschap in (gelezen bestanden, uitvoer van commando's): het model krijgt daarvan het begin en het eind, de rest van het gesprek blijft woord voor woord. Is dat niet genoeg, dan vat het model het begin samen; de berichten blijven zichtbaar. Met **Nu samenvatten** in de meter doe je dat zelf meteen.
@@ -47,6 +57,6 @@ Lokale modellen stoppen soms halverwege. De app merkt dat en zegt het model door
 ## Instellingen voor antwoorden
 Onder **Instellingen → Chat**: denkniveau, hoe lang het model maximaal nadenkt (standaard 16.000 tokens), temperatuur (hoger is creatiever) en een eigen systeemprompt.
 
-> Algemene notities die het model in elk gesprek moet kennen, zet je in WINAIMAGIC.md: Instellingen → Chat → **Open bestand**.
+> Algemene notities die het model in elk gesprek moet kennen, zet je in WINAIMAGIC.md: Instellingen → Chat → Systeemprompt → **Open bestand**.
 
 Gesprekken worden op deze pc bewaard. Verwijder een gesprek met de rechtermuisknop in de zijbalk.

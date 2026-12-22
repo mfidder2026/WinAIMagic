@@ -9,6 +9,10 @@
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
   </ItemGroup>
   <ItemGroup>
+    <!-- the full-text index over the conversations (FTS5 is in the SQLite it brings) -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\WinAIMagic.Core\WinAIMagic.Core.csproj" />
     <InternalsVisibleTo Include="WinAIMagic.Chat.Tests" />
     <InternalsVisibleTo Include="WinAIMagic.Studio" />

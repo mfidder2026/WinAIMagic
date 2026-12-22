@@ -113,6 +113,7 @@ public static class HelpCenter
     public static string TopicFor(string? page) => page switch
     {
         "Live" => "live",
+        "Studio" => "studio",
         "Documents" => "documents",
         "Images" => "images",
         "Compare" => "compare",

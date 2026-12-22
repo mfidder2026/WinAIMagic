@@ -117,7 +117,7 @@ public sealed class TelegramBridge
         {
             if (!Settings.Shared.Vision)
             {
-                await Try(() => bot.Send(chatId, L("Foto's bekijken staat uit (Instellingen → Chat → Afbeeldingen).")));
+                await Try(() => bot.Send(chatId, L("Foto's bekijken staat uit (Instellingen → Engine → Afbeeldingen).")));
                 return;
             }
             var photo = photos.MaxBy(p => (long)p.Width * p.Height)!;

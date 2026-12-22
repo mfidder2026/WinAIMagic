@@ -115,6 +115,9 @@ internal sealed class RowMemory
 {
     /// <summary>Steps: the earlier parts of a working answer are shown; Work: the folded work of a finished answer is open.</summary>
     public bool Steps, Work, Summary;
+    /// <summary>The list of changed files is open, and what puts them back.</summary>
+    public bool Changes;
+    public FileRestorer? Files;
     public readonly HashSet<Guid> OpenSteps = [];
     public readonly HashSet<string> OpenThoughts = [];
 }
@@ -339,6 +342,7 @@ public sealed partial class ActivityRow : StackPanel
         var label = Ui.Label(a.Label, 13, Theme.Secondary);
         var row = Ui.Row("auto,*,auto", 6, mark, label, chevron);
         Border? output = null;
+        StackPanel? files = null;
         void Show(bool on)
         {
             chevron.Glyph = on ? Glyph.ChevronDown : Glyph.ChevronRight;
@@ -354,8 +358,14 @@ public sealed partial class ActivityRow : StackPanel
                     },
                 };
                 Children.Add(output);
+                if (a.Change is { } change)
+                {
+                    files = Ui.V(6, new ChangedFiles(change), memory.Files?.Button(change.Restore == true ? L("Maak ongedaan") : L("Zet deze stap terug"), () => [change]));
+                    Children.Add(files);
+                }
             }
             output?.Show(on);
+            files?.Show(on);
         }
         var button = ChatUi.Plain(row, () =>
         {

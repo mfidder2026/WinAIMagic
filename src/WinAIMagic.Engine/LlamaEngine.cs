@@ -17,11 +17,12 @@ public sealed class LlamaEngine : EngineBase
     /// <summary>Keeps a conversation's place in the engine across a switch and a restart (see SlotKeeper).</summary>
     public SlotKeeper Slots { get; }
 
-    /// <summary>States are kept unless switched off, and not on a cluster (not tried there).</summary>
     /// <summary>The context checkpoints the engine keeps per conversation while conversations are kept (its default is 32).</summary>
     public const string KeptCheckpoints = "4";
 
-    private static bool KeepsStates(EngineStart s) => Settings.Shared.KeepEngineMemory && s.Rpc == null;
+    /// <summary>States are kept unless switched off, and not on a cluster (not tried there) or with several answers at once: a
+    /// saved place belongs to one slot, and an agent gets whichever slot is free.</summary>
+    private static bool KeepsStates(EngineStart s) => Settings.Shared.KeepEngineMemory && s.Rpc == null && s.Parallel <= 1;
 
     protected override void OnStarted(EngineStart s, ChildStart command)
     {
@@ -82,7 +83,8 @@ public sealed class LlamaEngine : EngineBase
             "--ubatch-size", plan.ExpertCache > 0 ? "4096" : "1024", "--batch-size", plan.ExpertCache > 0 ? "4096" : "2048",
             "--fit", "off",               // the plan above already decided where every tensor goes
             "--threads", plan.Threads.ToString(CultureInfo.InvariantCulture),
-            "--parallel", "1",            // one conversation at a time keeps the whole KV and compute budget for it
+            // one conversation at a time keeps the whole KV and compute budget for it; the Studio's agents share them
+            "--parallel", Math.Max(1, s.Parallel).ToString(CultureInfo.InvariantCulture),
             "--jinja",
             "--reasoning-format", "deepseek",   // thinking goes to reasoning_content, for both DeepSeek and GLM
             "--metrics",
@@ -115,6 +117,7 @@ public sealed class LlamaEngine : EngineBase
         // with only the last checkpoints: a hybrid model (Qwen 3.6) adds a few per turn, ~63 MB each, and a saved state carries
         // them all; with the engine's default of 32 a long conversation was 2 GB to write after every answer (6 s on the test PC's
         // C:, the engine busy all that time). The last ones are what the next turn needs; measured: a follow-up still reads 22 tokens.
+        if (s.Parallel > 1) args.Add("--kv-unified");
         if (KeepsStates(s)) args.AddRange(new[] { "--slot-save-path", Slots.Folder, "--ctx-checkpoints", KeptCheckpoints });
         // cluster: the helpers' GPUs join as RPC devices
         if (s.Rpc != null) args.AddRange(new[] { "--rpc", s.Rpc });
@@ -175,9 +178,26 @@ public sealed class LlamaEngine : EngineBase
         if (line.Contains("load_tensors")) Say(L("Gewichten laden…"));
         if (line.Contains("warming up")) { Say(L("Opwarmen…")); SetProgress(0.95); }
         if (line.Contains("lazy read enabled")) Say(L("Engram-tabellen koppelen…"));
+        if (BackendBroken(line)) RestartBroken();
+        else if (ComputeFailed(line))
+        {
+            // one failed request can be bad luck; two within ten minutes is an engine that does not compute any more
+            var now = DateTime.UtcNow;
+            if ((now - lastComputeError).TotalMinutes < 10) { lastComputeError = default; RestartBroken(); }
+            else lastComputeError = now;
+        }
     }
 
-    /// <summary>/slots: whether a slot is busy and n_decoded of the busy one.</summary>
+    private DateTime lastComputeError;
+
+    /// <summary>The engine says itself that its GPU backend is lost.</summary>
+    internal static bool BackendBroken(string line) =>
+        line.Contains("backend is in error state") || line.Contains("ErrorDeviceLost") || line.Contains("device lost", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A request the engine could not compute, as it answers it.</summary>
+    internal static bool ComputeFailed(string line) => line.Contains("Compute error");
+
+    /// <summary>/slots: whether a slot is busy, and n_decoded of every slot that writes.</summary>
     public override async Task<EngineActivity?> PollActivity() => ParseSlots(await GetJson("slots"));
 
     internal static EngineActivity? ParseSlots(string? json)
@@ -187,14 +207,18 @@ public sealed class LlamaEngine : EngineBase
         {
             using var d = JsonDocument.Parse(json);
             if (d.RootElement.ValueKind != JsonValueKind.Array) return null;
+            var writing = new Dictionary<int, int>();
+            int at = -1;
             foreach (var slot in d.RootElement.EnumerateArray())
             {
+                at++;
                 if (!slot.TryGetProperty("is_processing", out var p) || !p.GetBoolean()) continue;
                 int decoded = slot.TryGetProperty("next_token", out var next) && next.ValueKind == JsonValueKind.Array && next.GetArrayLength() > 0
                               && next[0].TryGetProperty("n_decoded", out var n) ? n.GetInt32() : 0;
-                return new EngineActivity { Busy = true, Decoded = decoded };
+                writing[slot.TryGetProperty("id", out var id) && id.TryGetInt32(out int number) ? number : at] = decoded;
             }
-            return new EngineActivity { Busy = false };
+            return writing.Count == 0 ? new EngineActivity { Busy = false }
+                : new EngineActivity { Busy = true, Decoded = writing.Values.Sum(), Slots = writing };
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { return null; }
     }

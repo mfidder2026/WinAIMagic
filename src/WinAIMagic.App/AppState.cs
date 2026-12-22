@@ -8,7 +8,7 @@ using WinAIMagic.Studio;
 
 namespace WinAIMagic.App;
 
-public enum PaneKind { Live, Models, Documents, Images, Tasks, Compare, Cluster, System, Help, Chat, Log }
+public enum PaneKind { Live, Models, Studio, Documents, Images, Tasks, Compare, Cluster, System, Help, Chat, Log }
 
 public readonly record struct Pane(PaneKind Kind, Guid? Conversation = null);
 
@@ -42,6 +42,10 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
     private DocumentEngines? documentEngines;
     private DocumentEngineHost? documentHost;
 
+    /// <summary>The Studio: a team of agents that makes a project together (`Studio` below is the documents module).</summary>
+    public TeamStudio Team { get; }
+    internal StudioEngines TeamEngines { get; }
+
     public AppState()
     {
         Host = new EngineHost();
@@ -50,6 +54,9 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
         Chat.ModelFamily = () => ChatModel?.Family;
         ChatClient.SeesImages = () => Host.Engine is { } e && e.State.IsRunning && e.Capabilities.Vision;
         LocalModel.TokensStreamed += Host.Metrics.AddTokens;
+        TeamEngines = new StudioEngines(this);
+        Team = new TeamStudio(Chat, Store, TeamEngines);
+        Team.Changed += Notify;
         throttle = Ui.CreateTimer();
         throttle.IsRepeating = false;
         throttle.Interval = TimeSpan.FromSeconds(0.1);
@@ -62,7 +69,7 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(""));
             });
         };
-        Host.Changed += Notify;
+        Host.Changed += () => { ShareEngine(); Notify(); };
         Host.Check.Changed += Notify;
         Host.Bench.Changed += Notify;
         Store.Changed += _ => Notify();
@@ -76,6 +83,9 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
         // the model knows the app and can act in it (app_status, app_action)
         AppTools.Control = new AppControl(this);
         if (Settings.FastModel.Length > 0 && Settings.FastModel == Settings.SelectedModelId) Settings.FastModel = "";
+        // snapshots of more than 30 days old, and marks of the fence on folders that are not used any more
+        _ = FileSnapshots.Shared.TidyAsync();
+        _ = CommandSandbox.TidyAsync();
     }
 
     /// <summary>A screen that fails on one update must not take the downloads and the engine down with it: logged, and on with the rest.</summary>
@@ -109,6 +119,7 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
         switch (e.PropertyName)
         {
             case nameof(Settings.Language): Ui.TryEnqueue(() => LanguageChanged?.Invoke()); break;
+            case nameof(Settings.SandboxCommands): _ = CommandSandbox.TidyAsync(); break;
             case nameof(Settings.VramReserveMib): Task.Run(Host.RefreshSystem); break;
             case nameof(Settings.ModelFolder): Task.Run(() => { Host.LoadIndex(); Host.RefreshSystem(); }); break;
             case nameof(Settings.SelectedModelId):
@@ -154,12 +165,13 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
     public string? FailedChatModel => EngineState.Status == Engine.EngineStatus.Failed
         ? Host.Engine?.Model?.ShortName ?? Host.SelectedModel?.ShortName ?? Lang.L("Model") : null;
 
-    /// <summary>Every engine that stopped on its own, with its model and why: the chat model and the fast model.</summary>
+    /// <summary>Every engine that stopped on its own, with its model and why: the chat model, the fast model and the Studio's second.</summary>
     public List<(string Model, string Message)> FailedEngines()
     {
         var o = new List<(string, string)>();
         if (FailedChatModel is { } chat) o.Add((chat, EngineState.Message));
         if (FastEngine is { State.Status: Engine.EngineStatus.Failed } f) o.Add((f.Model?.ShortName ?? Lang.L("Snel model"), f.State.Message));
+        if (TeamEngines.Second is { State.Status: Engine.EngineStatus.Failed } s) o.Add((s.Model?.ShortName ?? Lang.L("Tweede model"), s.State.Message));
         return o;
     }
 
@@ -175,11 +187,24 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
         Chat.Send(text, attachments, conversation, Store, BaseUrl);
     }
 
+    /// <summary>Sends what the user typed to the Studio's director or to one of its agents: as that role, with its tools and its model.
+    /// Starts the engines when they do not run; false when it could not be sent.</summary>
+    public Task<bool> SendToTeam(string text, IReadOnlyList<Attachment> attachments, Conversation c) =>
+        TeamStudio.IsLead(c) ? Team.ResumeAsync(c.Id, text, attachments) : Team.SendToAgentAsync(c.Id, text, attachments);
+
+    /// <summary>As many answers at once as the engine has places for, and the context each of them has.</summary>
+    private void ShareEngine()
+    {
+        if (TestUrl != null || Host.Engine?.State.IsActive != true) return;
+        Chat.Gate(BaseUrl).Capacity = Host.Parallel;
+        if (Host.ConversationContext is { } context) Chat.ContextLimit = context;
+    }
+
     public void StartEngine() => _ = StartEngineTask();
 
     public Task StartEngineTask()
     {
-        if (Host.Plan is { } plan) Chat.ContextLimit = plan.ContextSize;
+        if (Host.ConversationContext is { } context) Chat.ContextLimit = context;
         if (Host.SelectedModel is { } m) Chat.ModelName = m.Name;
         return Task.Run(async () =>
         {
@@ -194,7 +219,8 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
     public ModelInfo? ChatModelOnFast =>
         Host.Engine?.State.IsActive != true && documentHost?.FastEngine is { } f && f.State.IsActive && f.Model?.Id == Host.SelectedModel?.Id ? f.Model : null;
 
-    public void StopEngine() => Task.Run(Host.StopEngine);
+    /// <summary>The model leaves memory, and the Studio's second model with it.</summary>
+    public void StopEngine() => Task.Run(() => { Host.StopEngine(); TeamEngines.StopSecond(); });
 
     public void Select(string id) => Task.Run(() => Host.Select(id));
 
@@ -234,11 +260,15 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
     /// <summary>The fast model runs on the processor and may stay beside the image when the RAM has room for both; else it makes room.</summary>
     private async Task MakeRoomForImage(ImageSize size)
     {
-        if (documentHost?.FastEngine is not { } fast || !fast.State.IsActive) return;
         var plan = Host.ImagePlanFor(size);
-        // what the image engine holds of its own beside the weights it maps: measured 5 GB on the card's path, the decoder on the processor
-        ulong need = (plan.OnCard ? 5_000_000_000 : ImagePlanner.DecoderBytes(size) + 2_500_000_000) + 2_000_000_000;
-        if (SystemInfo.AvailableMemory() >= need) return;
+        bool Room() => SystemInfo.AvailableMemory() >= ImagePlanner.RamNeeded(plan);
+        // the Studio's second model stays in memory after a project; while one works, MakeImage waits for its engine anyway
+        if (TeamEngines.Second is { State.IsActive: true } second && !Team.Projects.Any(Team.IsWorking) && !Room())
+        {
+            Host.Images.Step(Lang.L($"{second.Model?.ShortName ?? Lang.L("Tweede model")} stopt om ruimte te maken voor de afbeelding"));
+            await TeamEngines.StopSecondAndWait();
+        }
+        if (documentHost?.FastEngine is not { } fast || !fast.State.IsActive || Room()) return;
         Host.Images.Step(Lang.L($"{fast.Model?.ShortName ?? Lang.L("Snel")} stopt om ruimte te maken voor de afbeelding"));
         await documentHost.StopFastAndWaitAsync();
     }
@@ -266,7 +296,7 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
             {
                 if (!Host.ChatModelReady) throw new InvalidOperationException(Lang.L($"{model.Name} kan nu niet starten."));
                 onStep(Lang.L($"{model.ShortName} ({writer.Role}) laden…"));
-                if (Host.Plan is { } plan) Chat.ContextLimit = plan.ContextSize;
+                if (Host.ConversationContext is { } context) Chat.ContextLimit = context;
                 Host.StartEngine(forImage: true);
                 var started = DateTime.UtcNow;
                 while (Host.Engine?.State.IsRunning != true)
@@ -316,7 +346,7 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
     public DocumentStudio Studio => studio ??= new DocumentStudio(root: Program.TestData ? Path.Combine(Paths.AppData, "Documenten") : null)
     {
         Endpoint = (role, ct) => DocumentEngines.EndpointAsync(role, ct),
-        ContextLimit = () => Host.Plan?.ContextSize ?? 32_768,
+        ContextLimit = () => Host.ConversationContext ?? 32_768,
     };
 
     public DocumentEngines DocumentEngines => documentEngines ??= new DocumentEngines(documentHost = new DocumentEngineHost(this));
@@ -341,11 +371,13 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
         Closing?.Invoke();
         StopTasks();
         Chat.Stop();
+        BackgroundPrograms.Quit();
         // the conversation in the engine goes to the SSD before the engine goes (SlotKeeper)
         (Host.Engine as EngineBase)?.SaveForQuit();
         studio?.Stop();
         studio?.Save();
         documentHost?.Dispose();
+        TeamEngines.Dispose();
         Settings.PropertyChanged -= OnSetting;
         Store.Save();
         Host.Dispose();

@@ -92,6 +92,15 @@ public class LongMessageViewTests
         Assert.True(starts.Count <= 3, string.Join(" | ", starts));
     }
 
+    /// <summary>The end of a long listing keeps the fence that opened it: it lost its card, and its colours, once the start was folded.</summary>
+    [Fact]
+    public void TheEndOfALongListingIsStillCode()
+    {
+        var code = string.Join("\n", Enumerable.Range(1, 2000).Select(i => $"lda #{i}"));
+        Assert.StartsWith("```6502\nlda #", LongText.Folded("Hier:\n\n```6502\n" + code)!.Value.Tail);
+        Assert.StartsWith("lda #", LongText.Folded("```bat\ndir\n```\n" + code)!.Value.Tail);
+    }
+
     [Fact]
     public void AnOrdinaryAnswerIsNotFolded() => Assert.Null(LongText.Folded(new string('x', 5000)));
 }

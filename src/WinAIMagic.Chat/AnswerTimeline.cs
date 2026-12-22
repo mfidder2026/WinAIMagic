@@ -28,6 +28,9 @@ public sealed record ChatItem(ChatMessage? Question, List<ChatMessage> Rounds)
         if (rounds.Count > 0) items.Add(new ChatItem(null, rounds));
         return items;
     }
+
+    /// <summary>The row a message is in, for a search result that opens it: null when it is not in these messages.</summary>
+    public static Guid? Row(Guid message, IEnumerable<ChatMessage> messages) => Group(messages).Find(i => i.Contains(message))?.Id;
 }
 
 public enum PartKind { Thought, Step, Text, Looked, Resumed, Error }
@@ -66,7 +69,8 @@ public sealed record AnswerPart(PartKind Kind, string Id, string Text = "", bool
     {
         int t = -1;
         for (int i = parts.Count - 1; i >= 0; i--) if (parts[i].Kind == PartKind.Text) { t = i; break; }
-        if (t >= 0 && parts.Count - t - 1 <= 2 && !parts.Skip(t + 1).Any(p => p.Kind == PartKind.Thought)) return t;
+        // (files put back afterwards are steps after the answer: they do not make it part of the work)
+        if (t >= 0 && parts.Skip(t + 1).Count(p => p.Step?.Change?.Restore != true) <= 2 && !parts.Skip(t + 1).Any(p => p.Kind == PartKind.Thought)) return t;
         for (int i = parts.Count - 1; i >= 0; i--)
             if (parts[i].Kind is not (PartKind.Text or PartKind.Error)) return i + 1;
         return 0;

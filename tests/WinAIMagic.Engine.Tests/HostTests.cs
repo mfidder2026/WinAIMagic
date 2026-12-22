@@ -11,19 +11,38 @@ public class LiveMetricsTests : EngineTest
     [Fact]
     public void EnginesOwnRateAndItsCountGiveTheSpeed()
     {
-        int? last = null;
+        IReadOnlyDictionary<int, int>? last = null;
         Assert.Null(LiveMetrics.NextRate(null, ref last, 0.5, 3));
         Assert.Equal(0, LiveMetrics.NextRate(new EngineActivity { Busy = false }, ref last, 0.5, 3));
         Assert.Equal(17.5, LiveMetrics.NextRate(new EngineActivity { Busy = true, TokS = 17.5 }, ref last, 0.5, null));
 
         // the first look at a busy slot has nothing to compare with
         Assert.Null(LiveMetrics.NextRate(new EngineActivity { Busy = true, Decoded = 100 }, ref last, 0.5, null));
-        Assert.Equal(100, last);
+        Assert.Equal(100, last![0]);
         Assert.Equal(20, LiveMetrics.NextRate(new EngineActivity { Busy = true, Decoded = 110 }, ref last, 0.5, null));
         // a new answer starts again from 0
         Assert.Equal(10, LiveMetrics.NextRate(new EngineActivity { Busy = true, Decoded = 5 }, ref last, 0.5, 20));
         // tiered, reading a prompt: no figure yet, the rate stays
         Assert.Equal(8, LiveMetrics.NextRate(new EngineActivity { Busy = true }, ref last, 0.5, 8));
+    }
+
+    /// <summary>The Studio's agents write at once, each in a slot of its own: the gauge counts them all.</summary>
+    [Fact]
+    public void EverySlotThatWritesCounts()
+    {
+        const string slots = """
+            [{"id": 0, "is_processing": true, "next_token": [{"n_decoded": 120}]},
+             {"id": 1, "is_processing": false, "next_token": [{"n_decoded": 999}]},
+             {"id": 2, "is_processing": true, "next_token": [{"n_decoded": 40}]},
+             {"id": 3, "is_processing": true, "next_token": [{"n_decoded": 7}]}]
+            """;
+        var a = LlamaEngine.ParseSlots(slots)!;
+        Assert.Equal(new Dictionary<int, int> { [0] = 120, [2] = 40, [3] = 7 }, a.Slots);
+        IReadOnlyDictionary<int, int>? last = null;
+        LiveMetrics.NextRate(a, ref last, 0.5, null);
+        // slot 0 wrote 10, slot 2 began a new answer (3), slot 1 is new and has nothing to compare with, slot 3 is done
+        var next = new EngineActivity { Busy = true, Slots = new Dictionary<int, int> { [0] = 130, [1] = 50, [2] = 3 } };
+        Assert.Equal(26, LiveMetrics.NextRate(next, ref last, 0.5, null));
     }
 
     [Fact]
@@ -755,9 +774,28 @@ public class HostTests : EngineTest
         var refused = await host.MoveModels(Path.Combine(Root, "elsewhere"));
         Assert.Contains("Stop eerst de engine", refused);
 
+        // the Studio asks for a slot per agent: the engine that runs has one, the next start gives them
+        Assert.Equal(1, host.Parallel);
+        Assert.Equal(65_536, host.ConversationContext);
+        host.StudioSlots = 3;
+        Assert.True(host.NeedsRestartForStudio);
+        Assert.Equal(1, host.Parallel);
+
         await host.Engine.StopAndWait();
         Assert.False(host.Metrics.Fast);
         Assert.Equal(EngineState.Stopped, host.Engine.State);
+
+        host.StartEngine();
+        Assert.True(WaitUntil(() => host.Engine!.State.IsRunning), host.Engine!.State.ToString());
+        Assert.Equal(3, host.Parallel);
+        Assert.False(host.NeedsRestartForStudio);
+        int each = host.ConversationContext!.Value;
+        Assert.InRange(each, MemoryPlanner.LeastAgentContext, int.MaxValue);
+        Assert.Equal(3 * each, ((EngineBase)host.Engine).LastStart!.Plan.ContextSize);
+        // a project that ends changes nothing for the engine that runs
+        host.StudioSlots = 1;
+        Assert.Equal(each, host.ConversationContext);
+        await host.Engine.StopAndWait();
     }
 
     [Fact]

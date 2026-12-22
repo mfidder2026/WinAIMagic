@@ -56,6 +56,18 @@ public sealed partial class VirtualList : Panel
         }
     }
 
+    /// <summary>Where a row starts, as far as the heights above it are known.</summary>
+    public double OffsetOf(object key)
+    {
+        double y = 0;
+        foreach (var k in keys)
+        {
+            if (k.Equals(key)) return y;
+            y += (known.TryGetValue(k, out var h) ? h : estimate(k, width)) + gap;
+        }
+        return y;
+    }
+
     public void SetKeys(List<object> next)
     {
         if (keys.SequenceEqual(next)) return;
@@ -486,7 +498,7 @@ public sealed partial class CodeBox : Grid
     {
         code = content;
         language.SetIfChanged(lang.Length == 0 ? "code" : lang);
-        lines.Set(content);
+        lines.Set(content, lang);
     }
 }
 
@@ -502,14 +514,17 @@ public sealed partial class CodeLines : Grid
         FontFamily = Theme.Mono, FontSize = 13, LineHeight = LineHeight, LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
         IsTextSelectionEnabled = true, TextWrapping = TextWrapping.NoWrap, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
     };
+    private readonly CodeInk ink;
     private string[] lines = [];
-    private string shown = "";
+    private string shown = "", language = "";
     private bool windowed;
     private int first, last = -1;
     private double viewTop, viewHeight = 900;
 
-    public CodeLines()
+    /// <param name="coloured">How many characters get colours at most.</param>
+    public CodeLines(int coloured = WinAIMagic.Chat.CodePainter.Longest)
     {
+        ink = new CodeInk(view, coloured);
         Children.Add(view);
         HorizontalAlignment = HorizontalAlignment.Left;
         EffectiveViewportChanged += (_, e) =>
@@ -521,18 +536,21 @@ public sealed partial class CodeLines : Grid
         };
     }
 
-    public void Set(string code)
+    public void Set(string code, string lang)
     {
-        if (code == shown) return;
-        shown = code;
+        if (code == shown && lang == language) return;
+        (shown, language) = (code, lang);
+        code = code.Replace("\r", "").Replace("\t", "    ");
         int before = lines.Length;
         lines = code.Split('\n');
         int widest = 0;
         foreach (var l in lines) widest = Math.Max(widest, l.Length);
         windowed = lines.Length > WindowFrom || widest > LongLine;
+        ink.Read(code, lang);
         if (!windowed)
         {
-            view.Text = code.Replace("\t", "    ");
+            view.Text = code;
+            ink.Show(lines, 0, lines.Length - 1);
             view.Margin = new Thickness(0);
             Width = Height = double.NaN;
             return;
@@ -556,8 +574,8 @@ public sealed partial class CodeLines : Grid
             if (l.Length > LongLine) o.Append(l.AsSpan(0, LongLine)).Append('…');
             else o.Append(l);
         }
-        o.Replace("\t", "    ");
         view.Margin = new Thickness(0, first * LineHeight, 0, 0);
         view.Text = o.ToString();
+        ink.Show(lines, first, last, LongLine);
     }
 }

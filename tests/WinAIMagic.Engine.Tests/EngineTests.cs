@@ -267,6 +267,56 @@ public class LlamaEngineTests : EngineTest
         Assert.Equal("PCI_BUS_ID", env["CUDA_DEVICE_ORDER"]);
     }
 
+    /// <summary>The Studio's agents share one context, and their places are not saved: a saved place belongs to one slot.</summary>
+    [Fact]
+    public void SeveralAnswersAtOnceShareTheContext()
+    {
+        var args = new LlamaEngine(port: 9000).Arguments(Start() with { Parallel = 4 }).ToList();
+        Assert.Equal("4", args[args.IndexOf("--parallel") + 1]);
+        Assert.Contains("--kv-unified", args);
+        Assert.DoesNotContain("--slot-save-path", args);
+        Assert.DoesNotContain("--kv-unified", new LlamaEngine(port: 9000).Arguments(Start()));
+    }
+
+    [Fact]
+    public void ABrokenGPUBackendIsSeen()
+    {
+        Assert.True(LlamaEngine.BackendBroken("E graph_compute: backend is in error state from a previous command buffer failure - recreate the backend to recover"));
+        Assert.True(LlamaEngine.BackendBroken("terminate called: vk::Queue::submit: ErrorDeviceLost"));
+        Assert.False(LlamaEngine.BackendBroken("I srv  update_slots: all slots are idle"));
+        Assert.True(LlamaEngine.ComputeFailed("E srv    send_error: task id = 12, error: Compute error."));
+        Assert.False(LlamaEngine.ComputeFailed("I srv  update_slots: all slots are idle"));
+    }
+
+    /// <summary>An engine whose GPU backend is lost answers every request with an error while its process lives on: it starts again
+    /// the same way, three times at most, and the log of the run before stays.</summary>
+    [Fact]
+    public async Task AnEngineThatCannotComputeStartsAgain()
+    {
+        var marker = Path.Combine(Root, "broken.txt");
+        using var e = Fake("--marker", marker, "--break-gpu", "200");
+        int running = 0;
+        e.StateChanged += s => { if (s.IsRunning) Interlocked.Increment(ref running); };
+        e.Start(Start());
+        Assert.True(WaitUntil(() => e.LogTail.Any(l => l.Contains("niet nog eens gestart")), 30), string.Join("\n", e.LogTail));
+        Assert.Equal(4, running);
+        Assert.Equal(3, File.ReadAllLines(marker).Length);
+        Assert.True(e.State.IsRunning);
+        Assert.True(File.Exists(Path.ChangeExtension(Paths.EngineLog, null) + ".previous.log"));
+        await e.StopAndWait();
+        Assert.Equal(EngineState.Stopped, e.State);
+    }
+
+    /// <summary>"0.0.0.0" and "::" are addresses to listen on, not to connect to.</summary>
+    [Fact]
+    public void AListenAddressIsReachedOnThisMac()
+    {
+        Assert.Equal(new Uri("http://127.0.0.1:8080"), EngineBase.Url(" 0.0.0.0 ", 8080));
+        Assert.Equal(new Uri("http://127.0.0.1:8080"), EngineBase.Url("*", 8080));
+        Assert.Equal(new Uri("http://[::1]:8080"), EngineBase.Url("::", 8080));
+        Assert.Equal(new Uri("http://[::1]:8080"), EngineBase.Url("[::]", 8080));
+    }
+
     /// <summary>An address typed in Settings that makes no URI stopped the Mac app (Settings sets it per keystroke here too):
     /// it falls back to this PC, and IPv6 gets its brackets.</summary>
     [Fact]

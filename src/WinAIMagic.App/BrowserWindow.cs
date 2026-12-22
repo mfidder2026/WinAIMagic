@@ -12,8 +12,11 @@ namespace WinAIMagic.App;
 /// <summary>The model's own browser window (Instellingen → Agent → Browser): WebView2 with cookies of its own in the app data
 /// folder, apart from Edge and Chrome. It works in the background: the window starts minimized, in the taskbar, and comes forward
 /// only when the user has to act in it (a password, PIN or payment field: Reveal), without taking the keyboard away from the chat.
-/// Before, every page brought it over the chat (the owner on the Mac, 2026-11-16).</summary>
-public sealed class BrowserWindow(DispatcherQueue ui) : IBrowserHost
+/// Before, every page brought it over the chat (the owner on the Mac, 2026-11-16).
+///
+/// For colleagues on the shared chat page: a private window without the owner's logins, that keeps nothing and never comes forward (they
+/// are not at this PC to act in it).</summary>
+public sealed class BrowserWindow(DispatcherQueue ui, bool forColleagues = false) : IBrowserHost
 {
     private Window? window;
     private WebView2? web;
@@ -38,7 +41,7 @@ public sealed class BrowserWindow(DispatcherQueue ui) : IBrowserHost
     private async Task<CoreWebView2> Ensure()
     {
         if (web?.CoreWebView2 is { } core) { Show(); return core; }
-        window = new Window { Title = L("Browser van het model") };
+        window = new Window { Title = Name };
         web = new WebView2();
         window.Content = web;
         window.AppWindow.Resize(new Windows.Graphics.SizeInt32(1100, 800));
@@ -49,7 +52,13 @@ public sealed class BrowserWindow(DispatcherQueue ui) : IBrowserHost
         // in the taskbar, not over the chat
         if (window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter p) p.Minimize(false);
         Show();
-        await web.EnsureCoreWebView2Async(env);
+        if (forColleagues)
+        {
+            var options = env.CreateCoreWebView2ControllerOptions();
+            options.IsInPrivateModeEnabled = true;
+            await web.EnsureCoreWebView2Async(env, options);
+        }
+        else await web.EnsureCoreWebView2Async(env);
         var c = web.CoreWebView2;
         c.NavigationStarting += (_, _) => navigating = true;
         c.NavigationCompleted += (_, e) =>
@@ -70,12 +79,14 @@ public sealed class BrowserWindow(DispatcherQueue ui) : IBrowserHost
     {
         if (window == null) return;
         var title = web?.CoreWebView2?.DocumentTitle;
-        window.Title = L("Browser van het model") + (string.IsNullOrEmpty(title) ? "" : " · " + title);
+        window.Title = Name + (string.IsNullOrEmpty(title) ? "" : " · " + title);
     }
+
+    private string Name => forColleagues ? L("Browser van het model voor collega's") : L("Browser van het model");
 
     public void Reveal() => ui.TryEnqueue(() =>
     {
-        if (window == null) return;
+        if (window == null || forColleagues) return;
         if (window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter p && p.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized)
             p.Restore(false);
         window.AppWindow.Show(false);

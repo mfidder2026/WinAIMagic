@@ -13,7 +13,7 @@ Met systeembeheer vraag je het model om deze pc te bekijken of in te stellen, in
 Systeembeheer staat standaard aan. Uitzetten kan onder Instellingen → **Systeembeheer** → **Het model mag deze pc bekijken en instellen**; het model krijgt dan geen gereedschap meer voor deze pc.
 
 ## Bekijken en wijzigen
-- **Bekijken** (diagnose): het model leest instellingen met één PowerShell-commando tegelijk uit een vaste lijst die niets kan veranderen. Standaard mag dat zonder te vragen.
+- **Bekijken** (diagnose): het model leest instellingen met één PowerShell-commando tegelijk uit een vaste lijst die niets kan veranderen. Standaard mag dat zonder te vragen. Een commando dat een plek met sleutels, wachtwoorden, browserprofielen, mail of de gegevens van WinAIMagic zelf noemt, weigert de app, zolang **Voer commando's afgeschermd uit** aanstaat (Instellingen → Werkmap).
 - **Wijzigen**: het model maakt een **plan**. Je ziet elke stap, met de waarde die er nu staat. Pas na **Toestaan** voert de app het plan uit. Daarna leest de app elke waarde opnieuw, ter controle. Een stap die mislukt, stopt het plan.
 
 Beide rechten stel je in onder Instellingen → Systeembeheer: **Toestaan**, **Eerst vragen** of **Weigeren**.

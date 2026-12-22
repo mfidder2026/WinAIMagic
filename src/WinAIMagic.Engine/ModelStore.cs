@@ -407,6 +407,7 @@ public sealed class ModelStore : IDisposable
     private void Fail(string id, string text)
     {
         lock (gate) errors[id] = text;
+        AppLog.Error("Download " + id, text);
         Changed?.Invoke();
     }
 

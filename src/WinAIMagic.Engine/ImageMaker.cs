@@ -91,6 +91,14 @@ public static class ImagePlanner
     public static ImagePlan ForProcessor(ImageSize size, SystemInfo s) =>
         new() { Size = size, OnCard = false, Tiling = DecoderBytes(size) > s.RamTotal / 2, Threads = Math.Max(4, s.PerformanceCores) };
 
+    /// <summary>What an image needs of the RAM beside the weights it maps: measured 5 GB on the card's path, the decoder on the
+    /// processor; and 2 GB for the rest of the PC.</summary>
+    public static ulong RamNeeded(ImagePlan plan) => (plan.OnCard ? 5_000_000_000 : DecoderBytes(plan.Size) + 2_500_000_000) + 2_000_000_000;
+
+    /// <summary>The PC for an image beside engines that go on: its card is only what is free there now, and no card without a reading.</summary>
+    public static SystemInfo Beside(SystemInfo now) =>
+        now with { HasGpu = now.HasGpu && now.VramFree is > 0, VramTotal = Math.Min(now.VramFree ?? 0, now.VramTotal), VramFree = null };
+
     /// <summary>`files`: the image model, the text model and the decoder, in the catalog's order.</summary>
     public static IReadOnlyList<string> Arguments(ImagePlan plan, IReadOnlyList<string> files, string prompt, long seed, string output)
     {
@@ -235,7 +243,16 @@ public sealed class ImageMaker
     public bool Busy { get; private set; }
     public string Status { get; private set; } = "";
     public double Fraction { get; private set; }
-    public string? Error { get; private set; }
+    public string? Error
+    {
+        get => error;
+        private set
+        {
+            if (value is { } why && why != error) AppLog.Error(L("Afbeeldingen"), why);
+            error = value;
+        }
+    }
+    private string? error;
     /// <summary>Something the user should know about the image that came out.</summary>
     public string? Note { get; private set; }
     public ImageResult? Last { get; private set; }
@@ -397,6 +414,7 @@ public sealed class ImageMaker
         var progress = new ImageProgress();
         double tokens = ImagePlanner.TokensPerStep(plan.Size);
         var tail = new StringBuilder();
+        if (Note == null) AppLog.KeepPrevious(Paths.ImageLog);
         using var log = new StreamWriter(Paths.ImageLog, append: Note != null, new UTF8Encoding(false));
         var args = ImagePlanner.Arguments(plan, files, prompt, seed, output);
         log.WriteLine(LogFilter.Clean("$ " + Path.GetFileName(exe) + " " + string.Join(" ", args)));

@@ -18,4 +18,6 @@ curl.exe http://127.0.0.1:8080/v1/chat/completions -H "Content-Type: application
 ```
 
 ## From another computer
-By default the API only listens on this PC. Under Settings → Engine set the address to `0.0.0.0` **and** set an API key. Then restart the engine. Windows may ask whether the app may pass the firewall.
+The easiest way is **Settings → Sharing**: an address for VS Code and other programs, with an access code and without restarting the engine (see *Sharing and your own phone*).
+
+The engine's own API only listens on this PC by default. To use it directly after all, under Settings → Engine set the address to `0.0.0.0` **and** set an API key. Then restart the engine. Windows may ask whether the app may pass the firewall.

@@ -28,7 +28,7 @@ public sealed partial class AppState
 
     /// <summary>Tasks or a heartbeat that can go on with the window closed.</summary>
     public bool HasBackgroundWork => Settings.Heartbeat || Tasks.Tasks.Any(t => t.Enabled)
-        || (Settings.FeatureTelegram && Telegram.Token != null);
+        || (Settings.FeatureTelegram && Telegram.Token != null) || ShareWanted;
 
     /// <summary>Called once the window is there: the timer and the chat client's signals.</summary>
     public void StartTasks()
@@ -62,6 +62,7 @@ public sealed partial class AppState
         taskTimer.Start();
         TickTasks();
         StartTelegram();
+        StartShare();
     }
 
     public void TickTasks()
@@ -170,20 +171,20 @@ public sealed partial class AppState
         if (!last) return;
         KeepAwake(false);
         // the model a task loaded goes again, unless the user used it meanwhile or something else runs
-        if (modelStartedByTasks && Settings.TasksStopModel && !Chat.Busy) StopEngine();
+        if (modelStartedByTasks && Settings.TasksStopModel && !Chat.Busy && !ShareBusy) StopEngine();
         modelStartedByTasks = false;
         Notify();
     }
 
-    /// <summary>Instellingen → Agent → "Lees antwoorden vanzelf voor": the answer of a conversation on screen, not of a task or
-    /// Telegram.</summary>
+    /// <summary>Instellingen → Agent → "Lees antwoorden vanzelf voor": the answer of a conversation on screen, not of a task,
+    /// Telegram or a colleague.</summary>
     private void SpeakIfWanted(Guid id)
     {
         var s = Settings;
         bool isTask;
         lock (TaskRuns) isTask = TaskRuns.ContainsKey(id);
         if (!s.FeatureVoice || !s.SpeakAnswers || isTask || !WindowActive) return;
-        if (Store.Find(id) is not { Telegram: null, Task: null } c) return;
+        if (Store.Find(id) is not { Telegram: null, Task: null, Web: null } c) return;
         if (c.Messages.LastOrDefault(m => m.Role == ChatRole.Assistant && m.Text.Length > 0 && m.Error == null) is { } last) Speech.Shared.Speak(last.Text, last.Id);
     }
 
@@ -230,6 +231,8 @@ public sealed partial class AppState
         bool isTask;
         lock (TaskRuns) isTask = TaskRuns.ContainsKey(a.Conversation);
         if (!isTask && WindowActive) return;
+        // a colleague answers for himself, in the browser
+        if (Store.Find(a.Conversation)?.Web != null) return;
         var title = Store.Find(a.Conversation)?.DisplayTitle ?? "";
         Notifier.Post(L($"Goedkeuring nodig: {title}"), a.Title, a.Conversation);
         if (!isTask) return;
@@ -263,6 +266,7 @@ public sealed partial class AppState
     {
         taskTimer?.Stop();
         Telegram.Stop();
+        StopShare();
         StopAgent();
         Speech.Shared.StopSpeaking();
         KeepAwake(false);

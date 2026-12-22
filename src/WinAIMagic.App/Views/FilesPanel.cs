@@ -12,67 +12,74 @@ using IOPath = System.IO.Path;
 
 namespace WinAIMagic.App.Views;
 
-/// <summary>The working folder beside the chat: its files as a tree, and the text of the one clicked, read only. A developer
-/// view the owner asked for, to see the source the model writes; a button in the chat's top bar turns it on and off. It follows
-/// the folder: what the model writes shows up within a second, also in the file that is open.</summary>
+/// <summary>The working folder beside the chat: its files as a tree, and the one clicked below it, read only: code with its colours, a
+/// picture as a picture. A developer view the owner asked for, to see the source the model writes; a button in the chat's top bar turns
+/// it on and off. It follows the folder: what the model writes shows up within a second, also in the file that is open, and a file it
+/// just changed carries a dot for a while.</summary>
 public sealed partial class FilesPanel : Grid
 {
-    private readonly TextBlock title = Ui.Label("", 14, null, FontWeights.SemiBold);
+    private readonly TextBlock title = Ui.Label("", 14, null, FontWeights.SemiBold), parent = Ui.Caption("", Theme.Tertiary, 11);
+    private readonly Button collapse;
     private readonly StackPanel tree = new();
     private readonly ScrollViewer treeScroll;
-    private readonly TextBlock fileName = Ui.Label("", 13, null, FontWeights.SemiBold);
-    private readonly TextBlock fileNote = Ui.Label("", 12, Theme.Secondary);
-    private readonly TextBox text = new()
-    {
-        IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, FontFamily = Theme.Mono, FontSize = 12,
-        BorderThickness = new Thickness(0), Padding = new Thickness(12, 8, 12, 8),
-    };
-    private readonly Grid viewer;
-    private readonly RowDefinition viewerRow = new() { Height = new GridLength(0) };
+    private readonly RowDefinition treeRow = new() { Height = new GridLength(1, GridUnitType.Star) }, viewerRow = new() { Height = new GridLength(0) };
+    private readonly Border splitter;
+    // the open file
+    private readonly Grid viewer = new();
+    private readonly Border fileIcon = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock fileName = Ui.Label("", 13, null, FontWeights.SemiBold), fileDetails = Ui.Caption("", Theme.Tertiary, 11), fileNote = Ui.Caption("", null, 12);
+    private readonly Button copy, openFile, openInstead;
+    private readonly CodeLines code = new(WorkspaceFiles.MaxBytes);
+    private readonly ScrollViewer codeScroll;
+    private readonly PicturePreview picture = new();
+    private readonly StackPanel nothing;
+    private string? fileText;
+    private (DateTime, long) fileStamp;
+    /// <summary>The dots of files changed a short while ago, with the moment.</summary>
+    private readonly List<(UIElement Dot, DateTime Changed)> dots = [];
     private readonly HashSet<string> open = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer settle;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer settle, clock;
     private FileSystemWatcher? watcher;
     private string? folder, shownFile;
-    private bool dragging;
-    private double dragFrom, widthFrom;
+    /// <summary>Where the pointer and the panel (its width, or the tree's height) were when a drag began.</summary>
+    private (double Pointer, double Size)? drag;
+    private FrameworkElement? around;
 
-    public const double Narrowest = 240;
+    /// <summary>The panel never leaves the chat less than this.</summary>
+    private const double Narrowest = 240, ChatKeeps = 440;
+    private const double LowestTree = 100, LowestViewer = 140;
+    /// <summary>A file changed within this time carries a dot: what the model is working on.</summary>
+    private static readonly TimeSpan Fresh = TimeSpan.FromSeconds(90);
 
     public FilesPanel()
     {
-        Width = Math.Clamp(Settings.Shared.FilesPanelWidth, Narrowest, 1200);
+        Width = Math.Max(Settings.Shared.FilesPanelWidth, Narrowest);
         Background = Theme.Solid(Colors.Black, 0.12);
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
         ColumnDefinitions.Add(new ColumnDefinition());
-        foreach (var h in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star) })
-            RowDefinitions.Add(new RowDefinition { Height = h });
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        RowDefinitions.Add(treeRow);
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(viewerRow);
 
         // the edge on the left: drag it to make the panel wider or narrower
         var edge = new Border { Background = new SolidColorBrush(Colors.Transparent), BorderBrush = Theme.Hairline, BorderThickness = new Thickness(1, 0, 0, 0) };
-        edge.PointerPressed += (_, e) =>
-        {
-            dragging = edge.CapturePointer(e.Pointer);
-            dragFrom = e.GetCurrentPoint(null).Position.X;
-            widthFrom = Width;
-        };
-        edge.PointerMoved += (_, e) =>
-        {
-            if (!dragging) return;
-            double max = XamlRoot is { } r ? Math.Max(Narrowest, r.Size.Width - 520) : 1200;
-            Width = Math.Clamp(widthFrom + dragFrom - e.GetCurrentPoint(null).Position.X, Narrowest, max);
-        };
-        edge.PointerReleased += (_, e) => EndDrag(edge, e);
-        edge.PointerCaptureLost += (_, _) => { if (dragging) { dragging = false; Settings.Shared.FilesPanelWidth = Width; } };
-        edge.PointerEntered += (_, _) => ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
-        edge.PointerExited += (_, _) => { if (!dragging) ProtectedCursor = null; };
-        Grid.SetRowSpan(edge, 4);
+        Drags(edge, InputSystemCursorShape.SizeWestEast, p => p.X, () => ActualWidth, moved => Width = Math.Clamp(moved(-1), Narrowest, Widest()),
+            () => Settings.Shared.FilesPanelWidth = Width);
+        Grid.SetRowSpan(edge, 5);
         Children.Add(edge);
 
-        var head = Ui.Row("auto,*,auto,auto", 6, Ui.Icon(Glyph.Folder, 14, new SolidColorBrush(Theme.Amber)), title,
+        parent.TextTrimming = title.TextTrimming = TextTrimming.CharacterEllipsis;
+        parent.TextWrapping = TextWrapping.NoWrap;
+        collapse = Ui.IconBtn(Glyph.Compress, () => { open.Clear(); Reload(); }, L("Alles inklappen"));
+        var head = Ui.Row("auto,*,auto,auto,auto,auto", 6, Ui.Icon(Glyph.Folder, 16, new SolidColorBrush(Theme.Amber)), Ui.V(0, title, parent),
+            collapse,
             Ui.IconBtn(Glyph.Refresh, Reload, L("Vernieuwen")),
-            Ui.IconBtn(Glyph.Folder, () => { if (folder != null) Composer.OpenFolder(folder); }, L("Open in de Verkenner")));
-        head.Padding = new Thickness(12, 6, 6, 6);
+            Ui.IconBtn(Glyph.Search, () => { if (folder != null) Composer.OpenFolder(folder); }, L("Open in de Verkenner")),
+            Ui.IconBtn(Glyph.Terminal, OpenTerminal, L("Open in Terminal")));
+        head.ColumnSpacing = 4;
+        head.Padding = new Thickness(10, 6, 6, 6);
         Add(head, 0);
         Add(Ui.Divider(), 1);
 
@@ -80,29 +87,69 @@ public sealed partial class FilesPanel : Grid
         treeScroll = new ScrollViewer { Content = tree, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Add(treeScroll, 2);
 
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(text, L("Inhoud van het bestand"));
-        foreach (var part in new[] { "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused", "TextControlBackgroundDisabled" })
-            text.Resources[part] = Theme.Solid(Colors.Black, 0.18);
-        ScrollViewer.SetHorizontalScrollBarVisibility(text, ScrollBarVisibility.Auto);
-        ScrollViewer.SetVerticalScrollBarVisibility(text, ScrollBarVisibility.Auto);
-        var fileHead = Ui.Row("auto,*,auto,auto", 6, Ui.Icon(Glyph.Document, 13, Theme.Secondary), Ui.V(0, fileName, fileNote),
+        // the line between the tree and the open file: drag it up or down
+        splitter = new Border { Height = 7, Background = new SolidColorBrush(Colors.Transparent), Child = new Border { Height = 1, Background = Theme.Hairline, VerticalAlignment = VerticalAlignment.Center } };
+        Drags(splitter, InputSystemCursorShape.SizeNorthSouth, p => p.Y, () => treeRow.ActualHeight, moved => { Settings.Shared.FilesPanelTree = moved(1); Divide(); });
+        splitter.Show(false);
+        Add(splitter, 3);
+
+        fileName.TextTrimming = TextTrimming.CharacterEllipsis;
+        fileNote.Margin = new Thickness(12, 0, 12, 6);
+        copy = Ui.IconBtn(Glyph.Copy, () => { if (fileText != null) Ui.Copy(fileText); }, L("Kopieer"));
+        openFile = Ui.IconBtn(Glyph.Open, OpenShown, L("Openen"));
+        var fileHead = Ui.Row("auto,*,auto,auto,auto,auto", 4, fileIcon, Ui.V(0, fileName, fileDetails), copy, openFile,
             Ui.IconBtn(Glyph.Folder, () => { if (shownFile != null) DocUi.Reveal(shownFile); }, L("Toon in Verkenner")),
-            Ui.IconBtn(Glyph.Close, CloseFile, L("Sluit het bestand")));
-        fileHead.Padding = new Thickness(12, 6, 6, 6);
-        viewer = new Grid { BorderBrush = Theme.Hairline, BorderThickness = new Thickness(0, 1, 0, 0) };
+            Ui.IconBtn(Glyph.Close, CloseFile, L("Sluiten")));
+        fileHead.Padding = new Thickness(12, 2, 6, 4);
+        code.Margin = new Thickness(12, 8, 12, 12);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(code, L("Inhoud van het bestand"));
+        codeScroll = new ScrollViewer
+        {
+            Content = code, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollMode = ScrollMode.Auto, HorizontalContentAlignment = HorizontalAlignment.Left, Background = Theme.Solid(Colors.Black, 0.18),
+        };
+        openInstead = Ui.Btn(L("Open met de standaardapp"), OpenShown);
+        openInstead.HorizontalAlignment = HorizontalAlignment.Center;
+        var nothingText = Ui.Label(L("Hier valt niets te tonen."), 13, Theme.Secondary);
+        nothingText.HorizontalAlignment = HorizontalAlignment.Center;
+        nothing = Ui.V(10, Ui.Icon(Glyph.Document, 24, Theme.Tertiary), nothingText, openInstead);
+        nothing.VerticalAlignment = VerticalAlignment.Center;
+        viewer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         viewer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         viewer.RowDefinitions.Add(new RowDefinition());
         viewer.Children.Add(fileHead);
-        viewer.Children.Add(text.At(1));
-        viewer.Visibility = Visibility.Collapsed;
-        Add(viewer, 3);
+        viewer.Children.Add(fileNote.At(1));
+        foreach (var body in new FrameworkElement[] { codeScroll, picture, nothing }) viewer.Children.Add(body.At(2));
+        viewer.Show(false);
+        Add(viewer, 4);
 
         settle = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().CreateTimer();
         settle.Interval = TimeSpan.FromMilliseconds(400);
         settle.IsRepeating = false;
         settle.Tick += (_, _) => Reload();
-        Loaded += (_, _) => Watch();
-        Unloaded += (_, _) => StopWatching();
+        // a dot goes away once its file is no longer new, and the age of the open file moves on
+        clock = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().CreateTimer();
+        clock.Interval = TimeSpan.FromSeconds(10);
+        clock.Tick += (_, _) =>
+        {
+            foreach (var (dot, changed) in dots) dot.Visibility = DateTime.UtcNow - changed < Fresh ? Visibility.Visible : Visibility.Collapsed;
+            if (shownFile != null) Details(shownFile);
+        };
+        Loaded += (_, _) =>
+        {
+            Watch();
+            clock.Start();
+            around = Parent as FrameworkElement;
+            if (around != null) around.SizeChanged += Fit;
+            Fit(this, null);
+        };
+        Unloaded += (_, _) =>
+        {
+            StopWatching();
+            clock.Stop();
+            if (around != null) around.SizeChanged -= Fit;
+        };
+        SizeChanged += (_, _) => Divide();
     }
 
     private void Add(FrameworkElement e, int row)
@@ -112,13 +159,58 @@ public sealed partial class FilesPanel : Grid
         Children.Add(e);
     }
 
-    private void EndDrag(UIElement edge, PointerRoutedEventArgs e)
+    /// <summary>A line that drags: `size` is what it changes, `set` gets the new size for a direction, `done` runs at the end.</summary>
+    private void Drags(FrameworkElement line, InputSystemCursorShape cursor, Func<Windows.Foundation.Point, double> along, Func<double> size, Action<Func<int, double>> set, Action? done = null)
     {
-        if (!dragging) return;
-        dragging = false;
-        edge.ReleasePointerCapture(e.Pointer);
-        ProtectedCursor = null;
-        Settings.Shared.FilesPanelWidth = Width;
+        void End()
+        {
+            if (drag == null) return;
+            drag = null;
+            ProtectedCursor = null;
+            done?.Invoke();
+        }
+        line.PointerPressed += (_, e) => { if (line.CapturePointer(e.Pointer)) drag = (along(e.GetCurrentPoint(null).Position), size()); };
+        line.PointerMoved += (_, e) => { if (drag is { } d) set(way => d.Size + way * (along(e.GetCurrentPoint(null).Position) - d.Pointer)); };
+        line.PointerReleased += (_, e) => { End(); line.ReleasePointerCapture(e.Pointer); };
+        line.PointerCaptureLost += (_, _) => End();
+        line.PointerEntered += (_, _) => ProtectedCursor = InputSystemCursor.Create(cursor);
+        line.PointerExited += (_, _) => { if (drag == null) ProtectedCursor = null; };
+    }
+
+    private double Widest() => Math.Max((around?.ActualWidth ?? 1200) - ChatKeeps, Narrowest);
+
+    /// <summary>In a smaller window the panel gives way, so the chat keeps its place; the chosen width comes back with the room.</summary>
+    private void Fit(object sender, SizeChangedEventArgs? e)
+    {
+        if (drag == null) Width = Math.Clamp(Settings.Shared.FilesPanelWidth, Narrowest, Widest());
+    }
+
+    /// <summary>The height of the tree: all of it without an open file, else what the user chose, or two fifths.</summary>
+    private void Divide()
+    {
+        bool two = shownFile != null;
+        double chosen = Settings.Shared.FilesPanelTree;
+        viewerRow.Height = new GridLength(two ? 1.4 : 0, GridUnitType.Star);
+        treeRow.Height = two && chosen > 0
+            ? new GridLength(Math.Clamp(chosen, LowestTree, Math.Max(ActualHeight - RowDefinitions[0].ActualHeight - LowestViewer, LowestTree)))
+            : new GridLength(1, GridUnitType.Star);
+    }
+
+    private void OpenTerminal()
+    {
+        if (folder == null) return;
+        foreach (var program in new[] { "wt.exe", "powershell.exe" })
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(program) { WorkingDirectory = folder, UseShellExecute = true });
+                return;
+            }
+            catch (System.ComponentModel.Win32Exception e) { App.Log(e); }
+    }
+
+    private void OpenShown()
+    {
+        if (shownFile != null && !WorkspaceFiles.Runs(shownFile)) DocUi.Open(shownFile);
     }
 
     /// <summary>The folder of the conversation on screen; another folder starts with all closed.</summary>
@@ -129,6 +221,7 @@ public sealed partial class FilesPanel : Grid
         open.Clear();
         CloseFile();
         title.Text = path == null ? "" : IOPath.GetFileName(IOPath.TrimEndingDirectorySeparator(path));
+        parent.Text = path == null ? "" : IOPath.GetDirectoryName(IOPath.TrimEndingDirectorySeparator(path)) ?? "";
         ToolTipService.SetToolTip(title, path);
         Watch();
         Reload();
@@ -165,8 +258,8 @@ public sealed partial class FilesPanel : Grid
     private void Changed(string path)
     {
         if (path.Contains(@"\.git\", StringComparison.OrdinalIgnoreCase) || path.EndsWith(@"\.git", StringComparison.OrdinalIgnoreCase)) return;
-        // many changes in a row (a build, a write in pieces): one redraw when it is quiet
-        DispatcherQueue.TryEnqueue(() => { settle.Stop(); settle.Start(); });
+        // many changes in a row (a build, a write in pieces) are one redraw
+        DispatcherQueue.TryEnqueue(() => { if (!settle.IsRunning) settle.Start(); });
     }
 
     private void Restart()
@@ -177,7 +270,10 @@ public sealed partial class FilesPanel : Grid
 
     private void Reload()
     {
+        var took = System.Diagnostics.Stopwatch.StartNew();
         tree.Children.Clear();
+        dots.Clear();
+        collapse.Show(open.Count > 0);
         if (folder == null) return;
         if (!Directory.Exists(folder))
         {
@@ -187,12 +283,22 @@ public sealed partial class FilesPanel : Grid
         open.RemoveWhere(p => !Directory.Exists(p));
         int rows = 0;
         AddFolder(folder, 0, ref rows);
-        if (rows == 0) tree.Children.Add(Note(L("De map is leeg."), 0));
+        if (rows == 0) tree.Children.Add(Empty());
         if (shownFile != null)
         {
-            if (File.Exists(shownFile)) ShowFile(shownFile, keepPlace: true);
+            if (File.Exists(shownFile)) ShowFile(shownFile, again: true);
             else CloseFile();
         }
+        // a tree of thousands of files that keeps changing may not keep the chat busy
+        settle.Interval = TimeSpan.FromMilliseconds(Math.Clamp(took.ElapsedMilliseconds * 10, 400, 4000));
+    }
+
+    private static StackPanel Empty()
+    {
+        var o = Ui.V(6, Ui.Icon(Glyph.Folder, 24, Theme.Tertiary), Ui.Label(L("Deze map is nog leeg."), 14, Theme.Secondary), Ui.Caption(L("Wat het model hier maakt, zie je meteen."), Theme.Tertiary));
+        foreach (var part in o.Children.OfType<FrameworkElement>()) part.HorizontalAlignment = HorizontalAlignment.Center;
+        o.Margin = new Thickness(12, 40, 12, 0);
+        return o;
     }
 
     private void AddFolder(string path, int depth, ref int rows)
@@ -213,37 +319,80 @@ public sealed partial class FilesPanel : Grid
         bool isOpen = e.IsFolder && open.Contains(e.Path);
         bool chosen = !e.IsFolder && string.Equals(e.Path, shownFile, StringComparison.OrdinalIgnoreCase);
         var chevron = Ui.Icon(e.IsFolder ? (isOpen ? Glyph.ChevronDown : Glyph.ChevronRight) : "", 10, Theme.Secondary);
-        var icon = Ui.Icon(e.IsFolder ? Glyph.Folder : Icon(e.Name), 13, e.IsFolder ? new SolidColorBrush(Theme.Amber) : Theme.Secondary);
         var name = Ui.Label(e.Name, 13);
-        var line = Ui.Row("14,18,*", 4, chevron, icon, name);
+        name.TextTrimming = TextTrimming.CharacterEllipsis;
+        FrameworkElement label = name;
+        if (!e.IsFolder && DateTime.UtcNow - e.Modified < Fresh)
+        {
+            var dot = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 6, Height = 6, Fill = Theme.Solid(Theme.Mint), VerticalAlignment = VerticalAlignment.Center };
+            dot.Tip(L("Net gewijzigd"));
+            dots.Add((dot, e.Modified));
+            label = Ui.Row("auto,auto", 6, name, dot);
+            label.HorizontalAlignment = HorizontalAlignment.Left;
+        }
+        var line = Ui.Row("14,18,*,auto", 4, chevron, FileIcon(e.Name, e.IsFolder, 13), label, e.IsFolder ? null : Ui.Caption(WorkspaceFiles.Size(e.Size), Theme.Tertiary, 11));
         line.Margin = new Thickness(depth * 14, 0, 0, 0);
         var b = ChatUi.Plain(line, () =>
         {
             if (e.IsFolder)
             {
                 if (!open.Remove(e.Path)) open.Add(e.Path);
-                double at = treeScroll.VerticalOffset;
-                Reload();
-                treeScroll.ChangeView(null, at, null, true);
+                KeepingPlace(Reload);
             }
-            else ShowFile(e.Path, keepPlace: false);
-        }, e.IsFolder ? null : WorkspaceFiles.Size(e.Size));
+            else ShowFile(e.Path, again: false);
+        });
         b.HorizontalAlignment = HorizontalAlignment.Stretch;
         b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        b.Padding = new Thickness(6, 3, 6, 3);
-        if (chosen) b.Background = Theme.Solid(Theme.Accent, 0.22);
+        b.Padding = new Thickness(6, 3, 8, 3);
+        if (chosen) b.Background = Theme.Solid(Theme.Accent, 0.28);
+        // made when asked for: a tree can have thousands of rows
+        b.ContextRequested += (_, a) =>
+        {
+            a.Handled = true;
+            var menu = Menu(e);
+            if (a.TryGetPosition(b, out var at)) menu.ShowAt(b, at);
+            else menu.ShowAt(b);
+        };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, e.Name);
-        if (e.IsFolder) Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(b, isOpen ? L("Uitgeklapte map") : L("Ingeklapte map"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(b, !e.IsFolder ? WorkspaceFiles.Size(e.Size) : isOpen ? L("Uitgeklapte map") : L("Ingeklapte map"));
         return b;
     }
 
-    private static string Icon(string name) => IOPath.GetExtension(name).ToLowerInvariant() switch
+    private static MenuFlyout Menu(WorkspaceFiles.Entry e)
     {
-        ".cs" or ".py" or ".js" or ".ts" or ".tsx" or ".jsx" or ".swift" or ".c" or ".h" or ".cpp" or ".java" or ".go" or ".rs" or ".bas"
-            or ".ps1" or ".sh" or ".bat" or ".cmd" or ".html" or ".css" or ".xaml" or ".csproj" or ".sln" => Glyph.Code,
-        ".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp" or ".webp" or ".svg" or ".ico" => Glyph.Image,
-        _ => Glyph.Document,
-    };
+        var menu = new MenuFlyout();
+        void Item(string text, Action run)
+        {
+            var item = new MenuFlyoutItem { Text = text };
+            item.Click += (_, _) => run();
+            menu.Items.Add(item);
+        }
+        if (!e.IsFolder && !WorkspaceFiles.Runs(e.Name)) Item(L("Openen"), () => DocUi.Open(e.Path));
+        Item(L("Toon in Verkenner"), () => DocUi.Reveal(e.Path));
+        Item(L("Kopieer pad"), () => Ui.Copy(e.Path));
+        return menu;
+    }
+
+    /// <summary>An icon and a colour per kind of file, so a folder of code, pictures and builds reads at a glance.</summary>
+    private static FrameworkElement FileIcon(string name, bool isFolder, double size)
+    {
+        (string Glyph, Windows.UI.Color? Tint) i = isFolder ? (Glyph.Folder, Theme.Amber) : WorkspaceFiles.IsImage(name) ? (Glyph.Image, Theme.Pink) : IOPath.GetExtension(name).ToLowerInvariant() switch
+        {
+            ".cs" or ".py" or ".js" or ".ts" or ".tsx" or ".jsx" or ".swift" or ".c" or ".h" or ".cpp" or ".hpp" or ".java" or ".kt" or ".go" or ".rs" or ".rb" or ".php" or ".lua" or ".bas" or ".vb" or ".sql"
+                => (Glyph.Code, Theme.Accent),
+            ".asm" or ".s" or ".inc" or ".a65" or ".sym" or ".lst" => (Glyph.Cpu, Theme.Violet),
+            ".ps1" or ".psm1" or ".sh" or ".bat" or ".cmd" => (Glyph.Terminal, Theme.Mint),
+            ".json" or ".yaml" or ".yml" or ".xml" or ".toml" or ".ini" or ".csv" or ".xaml" or ".csproj" or ".sln" or ".slnx" => (Glyph.Gears, Theme.Amber),
+            ".html" or ".htm" or ".css" or ".svg" => (Glyph.Globe, Theme.Cyan),
+            ".prg" or ".d64" or ".t64" or ".crt" or ".bin" or ".raw" or ".exe" or ".dll" or ".msi" or ".o" or ".obj" => (Glyph.Box, Theme.Amber),
+            ".zip" or ".gz" or ".tar" or ".7z" or ".rar" => (Glyph.Zip, null),
+            ".pdf" => (Glyph.Pdf, Theme.Pink),
+            ".wav" or ".mp3" or ".sid" or ".mod" or ".flac" or ".m4a" => (Glyph.Sound, Theme.Cyan),
+            ".log" => (Glyph.Log, null),
+            _ => (Glyph.Document, null),
+        };
+        return Ui.Icon(i.Glyph, size, i.Tint is { } t ? Theme.Solid(t) : Theme.Secondary);
+    }
 
     private static TextBlock Note(string s, int depth)
     {
@@ -252,56 +401,96 @@ public sealed partial class FilesPanel : Grid
         return t;
     }
 
-    private void ShowFile(string path, bool keepPlace)
+    private void ShowFile(string path, bool again)
     {
         bool same = string.Equals(path, shownFile, StringComparison.OrdinalIgnoreCase);
-        shownFile = path;
-        var content = WorkspaceFiles.Read(path);
+        var stamp = Stamp(path);
+        // something else in the folder changed
+        if (again && same && stamp == fileStamp) return;
+        (shownFile, fileStamp) = (path, stamp);
+        fileIcon.Child = FileIcon(path, false, 14);
         fileName.Text = IOPath.GetFileName(path);
         ToolTipService.SetToolTip(fileName, IOPath.GetRelativePath(folder ?? "", path));
-        long size = 0;
-        try { size = new FileInfo(path).Length; } catch (IOException) { }
-        fileNote.Text = content.Note ?? WorkspaceFiles.Size(size);
-        var newText = content.Text ?? "";
-        if (text.Text != newText)
+        openFile.Show(!WorkspaceFiles.Runs(path));
+        openInstead.Show(!WorkspaceFiles.Runs(path));
+        bool image = WorkspaceFiles.IsImage(path);
+        var content = image ? new WorkspaceFiles.Content(null, null) : WorkspaceFiles.Read(path);
+        fileText = content.Text;
+        copy.Show(fileText != null);
+        fileNote.Text = content.Note ?? "";
+        fileNote.Show(content.Note != null);
+        codeScroll.Show(fileText != null);
+        picture.Show(image);
+        nothing.Show(fileText == null && !image);
+        if (fileText != null)
         {
-            // the model rewrote the file that is open: stay where the reader was
-            var place = keepPlace && same ? (text.SelectionStart, Scroller(text)?.VerticalOffset) : (0, null);
-            text.Text = newText;
-            text.Select(Math.Min(place.Item1, newText.Length), 0);
-            if (place.Item2 is { } offset) DispatcherQueue.TryEnqueue(() => Scroller(text)?.ChangeView(null, offset, null, true));
+            // the model writes on in the file that is open: stay where the reader is, or follow the end of a log
+            bool atEnd = same && codeScroll.VerticalOffset > 0 && codeScroll.VerticalOffset >= codeScroll.ScrollableHeight - 4;
+            code.Set(fileText, CodeColors.TagFor(path));
+            codeScroll.UpdateLayout();
+            if (!same) codeScroll.ChangeView(0, 0, null, true);
+            else if (atEnd) codeScroll.ChangeView(null, codeScroll.ScrollableHeight, null, true);
         }
-        text.Visibility = content.Text == null ? Visibility.Collapsed : Visibility.Visible;
-        viewer.Visibility = Visibility.Visible;
-        viewerRow.Height = new GridLength(content.Text == null ? 0 : 1.4, content.Text == null ? GridUnitType.Auto : GridUnitType.Star);
-        if (!keepPlace) MarkChosen();
+        else code.Set("", "");
+        if (image) ShowPicture(path);
+        else picture.Clear();
+        viewer.Show(true);
+        splitter.Show(true);
+        Divide();
+        Details(path);
+        if (!again) KeepingPlace(Reload);
     }
 
-    private void MarkChosen()
+    private async void ShowPicture(string path)
+    {
+        bool shown = await picture.Show(path);
+        if (path != shownFile) return;
+        picture.Show(shown);
+        nothing.Show(!shown);
+        Details(path);
+    }
+
+    private static (DateTime, long) Stamp(string path)
+    {
+        try { return new FileInfo(path) is { Exists: true } f ? (f.LastWriteTimeUtc, f.Length) : default; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return default; }
+    }
+
+    /// <summary>Its size, how long ago it changed, and of a picture its pixels.</summary>
+    private void Details(string path)
+    {
+        var (changed, size) = fileStamp;
+        var parts = new List<string> { WorkspaceFiles.Size(size) };
+        if (changed != default) parts.Add(Sidebar.Ago(changed));
+        if (WorkspaceFiles.IsImage(path) && picture.PixelWidth > 0) parts.Add($"{picture.PixelWidth} × {picture.PixelHeight}");
+        fileDetails.SetIfChanged(string.Join(" · ", parts));
+    }
+
+    private void KeepingPlace(Action change)
     {
         double at = treeScroll.VerticalOffset;
-        Reload();
+        change();
+        treeScroll.UpdateLayout();
         treeScroll.ChangeView(null, at, null, true);
     }
 
     private void CloseFile()
     {
-        bool had = shownFile != null;
-        shownFile = null;
-        text.Text = "";
-        viewer.Visibility = Visibility.Collapsed;
-        viewerRow.Height = new GridLength(0);
-        if (had) MarkChosen();
+        if (shownFile == null) return;
+        (shownFile, fileText, fileStamp) = (null, null, default);
+        code.Set("", "");
+        picture.Clear();
+        viewer.Show(false);
+        splitter.Show(false);
+        Divide();
+        KeepingPlace(Reload);
     }
 
-    private static ScrollViewer? Scroller(DependencyObject o)
+    /// <summary>For --file=path (debug): opens it as a click does.</summary>
+    public void Open(string path)
     {
-        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++)
-        {
-            var c = VisualTreeHelper.GetChild(o, i);
-            if (c is ScrollViewer s) return s;
-            if (Scroller(c) is { } found) return found;
-        }
-        return null;
+        for (var up = IOPath.GetDirectoryName(path); up != null && up != folder; up = IOPath.GetDirectoryName(up)) open.Add(up);
+        if (File.Exists(path)) ShowFile(path, again: false);
+        else { open.Add(path); Reload(); }
     }
 }

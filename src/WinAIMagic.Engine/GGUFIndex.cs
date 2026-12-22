@@ -85,6 +85,14 @@ public sealed class GGUFIndex
         _ => 32_000,
     };
 
+    /// <summary>The context up to which the second engine's compute buffers keep their size (`MemoryPlanner.ComputeBuffers`).</summary>
+    public const int FlatBuffersContext = 65_536;
+
+    /// <summary>What the second engine's compute buffers take per token of context beyond that. DeepSeek's grow with the context:
+    /// measured on the Mac (M4 Max, 1214 with vision, experts off the GPU) 10.9 GB at 64K, 19.1 GB at 460K and 31.7 GB at 1M, so
+    /// 21,100 bytes per token, of which 3,300 is its KV cache. An estimate for a PC, where it was not measured.</summary>
+    public ulong BufferBytesPerToken => Architecture is "deepseek41" or "deepseek4" ? 17_800UL : 0;
+
     /// <summary>Main engine: the positions of the KV cache in VRAM (a window of them where it streams), upstream's figures.</summary>
     public ulong TieredKvVram(int context) => Architecture switch
     {

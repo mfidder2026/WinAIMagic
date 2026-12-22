@@ -69,4 +69,21 @@ public class WorkspaceFilesTests : ChatTest
         Assert.True(shown.Text!.Length < 6000 * line.Length);
         Assert.NotNull(shown.Note);
     }
+
+    /// <summary>The panel shows a picture as one, marks what just changed, and never offers to open what Windows would run.</summary>
+    [Fact]
+    public void PicturesProgramsAndTheMomentOfAChange()
+    {
+        Assert.All(new[] { "sprite.PNG", "foto.jpeg", "icoon.ico" }, n => Assert.True(WorkspaceFiles.IsImage(n)));
+        Assert.All(new[] { "tekening.svg", "png", "spel.prg" }, n => Assert.False(WorkspaceFiles.IsImage(n)));
+        Assert.All(new[] { "start.bat", "script.js", "Tool.EXE", "x.ps1", "weg.lnk", "a.py" }, n => Assert.True(WorkspaceFiles.Runs(n)));
+        Assert.All(new[] { "sprite.png", "brief.txt", "pagina.html", "Program.cs" }, n => Assert.False(WorkspaceFiles.Runs(n)));
+
+        var dir = NewFolder("dag");
+        var file = Path.Combine(dir, "oud.txt");
+        File.WriteAllText(file, "x");
+        var day = new DateTime(2024, 5, 6, 7, 8, 9, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(file, day);
+        Assert.Equal(day, Assert.Single(WorkspaceFiles.List(dir).Entries).Modified);
+    }
 }

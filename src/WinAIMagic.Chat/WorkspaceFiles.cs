@@ -8,7 +8,7 @@ namespace WinAIMagic.Chat;
 /// file. Only reads (the owner asked for a way to look at the source the model writes, a developer view).</summary>
 public static class WorkspaceFiles
 {
-    public sealed record Entry(string Path, string Name, bool IsFolder, long Size);
+    public sealed record Entry(string Path, string Name, bool IsFolder, long Size, DateTime Modified);
 
     /// <summary>At most this many entries of one folder; the rest is counted.</summary>
     public const int MaxEntries = 500;
@@ -26,13 +26,26 @@ public static class WorkspaceFiles
             {
                 if (info.Name == ".git") continue;
                 bool isFolder = info is DirectoryInfo;
-                found.Add(new Entry(info.FullName, info.Name, isFolder, isFolder ? 0 : ((FileInfo)info).Length));
+                found.Add(new Entry(info.FullName, info.Name, isFolder, isFolder ? 0 : ((FileInfo)info).Length, info.LastWriteTimeUtc));
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
         found.Sort((a, b) => a.IsFolder != b.IsFolder ? (a.IsFolder ? -1 : 1) : Logical(a.Name, b.Name));
         return found.Count > MaxEntries ? (found.Take(MaxEntries).ToList(), found.Count - MaxEntries) : (found, 0);
     }
+
+    private static readonly HashSet<string> Pictures = new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".jfif", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".ico" };
+    /// <summary>A picture the panel shows as one, not as "no text file". An .svg shows as its text.</summary>
+    public static bool IsImage(string name) => Pictures.Contains(Path.GetExtension(name));
+
+    private static readonly HashSet<string> Programs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".exe", ".com", ".scr", ".pif", ".cpl", ".msi", ".msp", ".msix", ".appx", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
+        ".hta", ".lnk", ".url", ".reg", ".jar", ".py", ".pyw", ".sh", ".chm", ".application", ".appref-ms", ".msc", ".settingcontent-ms",
+    };
+    /// <summary>Windows would run this file, not show it: the panel does not offer to open it. What the model wrote runs through its
+    /// own step, with the user's yes.</summary>
+    public static bool Runs(string name) => Programs.Contains(Path.GetExtension(name));
 
     public sealed record Content(string? Text, string? Note);
 

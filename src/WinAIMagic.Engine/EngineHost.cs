@@ -96,17 +96,39 @@ public sealed class EngineHost : IDisposable
     public IReadOnlyList<ModelInfo> ClusterModels => Store.Catalog.Models.Where(m => MemoryPlanner.EngineFor(m, System) == EngineKind.Llama).ToList();
     public bool ClusterApplies => EngineForSelected == EngineKind.Llama;
 
+    /// <summary>Answers the Studio wants the engine to write at once; 1 for everything else. Takes effect at the next start.</summary>
+    public int StudioSlots { get; set; } = 1;
+
+    /// <summary>The Studio's second model and the answers it writes at once: a large card keeps room for it beside the team's.</summary>
+    public (GGUFIndex Index, int Slots)? StudioBeside { get; set; }
+
+    /// <summary>What the Studio gets of that with the selected model on this PC (MemoryPlanner.Team); null: one answer at a time.</summary>
+    private (int Slots, int Context)? TeamOf(GGUFIndex index) => TeamOf(index, StudioSlots, StudioBeside);
+
+    private (int Slots, int Context)? TeamOf(GGUFIndex index, int slots, (GGUFIndex Index, int Slots)? beside) =>
+        slots <= 1 || Helpers.Count > 0 ? null
+        : MemoryPlanner.Team(index, System, UseVision(index), EngineForSelected ?? EngineKind.Llama, slots,
+                             beside is { } b ? MemoryPlanner.OnTheCard(b.Index, System, b.Slots) : 0);
+
+    /// <summary>The context one conversation has: the whole, or an agent's part of it.</summary>
+    public int? ConversationContext =>
+        Engine is EngineBase { LastStart: { } running } e && e.State.IsActive ? running.Plan.ContextSize / Math.Max(1, running.Parallel)
+        : Plan is not { } plan ? null : Index is { } index && TeamOf(index) is { } team ? team.Context : plan.ContextSize;
+
+    /// <summary>Answers the running engine writes at once; 1 when none runs.</summary>
+    public int Parallel => Engine is EngineBase { LastStart: { } running } e && e.State.IsActive ? Math.Max(1, running.Parallel) : 1;
+
+    /// <summary>Would a start now give another number of answers at once than the engine that runs has?</summary>
+    public bool NeedsRestartForStudio => Index is { } index && Engine?.State.IsActive == true && Parallel != (TeamOf(index)?.Slots ?? 1);
+
     private IReadOnlyList<ulong> Helpers => ClusterApplies ? Cluster.HelperBudgets : Array.Empty<ulong>();
 
-    public MemoryPlan? Plan
-    {
-        get
-        {
-            if (Index == null || EngineForSelected is not EngineKind kind) return null;
-            bool vision = UseVision(Index);
-            return MemoryPlanner.Plan(Index, System, ContextSize(Index), vision, kind, Helpers);
-        }
-    }
+    public MemoryPlan? Plan => TeamPlan(StudioSlots, StudioBeside);
+
+    /// <summary>The plan of the selected model with a Studio team of `slots` on it and a second model beside it; 1: an ordinary chat.</summary>
+    public MemoryPlan? TeamPlan(int slots, (GGUFIndex Index, int Slots)? beside) =>
+        Index is not { } index || EngineForSelected is not EngineKind kind ? null
+        : MemoryPlanner.Plan(index, System, ContextSize(index, slots, beside), UseVision(index), kind, Helpers);
 
     /// <summary>The plan's prediction for any model of the catalog before its files are here.</summary>
     public MemoryPlanner.Fit FitOf(ModelInfo model) => MemoryPlanner.FitFor(model, System);
@@ -114,8 +136,12 @@ public sealed class EngineHost : IDisposable
 
     /// <summary>The chosen context, at most what the model was made for, and on a PC with little memory at most what leaves the
     /// model its room (a cluster gives this PC room, so there the setting decides).</summary>
-    public int ContextSize(GGUFIndex index)
+    public int ContextSize(GGUFIndex index) => ContextSize(index, StudioSlots, StudioBeside);
+
+    private int ContextSize(GGUFIndex index, int slots, (GGUFIndex Index, int Slots)? beside)
     {
+        // the Studio's agents share one context in the engine
+        if (TeamOf(index, slots, beside) is { } team) return team.Slots * team.Context;
         var kind = EngineForSelected ?? EngineKind.Llama;
         return MemoryPlanner.ContextSize(index, System, Settings.Shared.ContextSize, UseVision(index), kind, Helpers.Count > 0);
     }
@@ -219,6 +245,8 @@ public sealed class EngineHost : IDisposable
     }
 
     private bool buildingPack;
+    /// <summary>A pack is built, and the engine starts after it.</summary>
+    public bool BuildingPack => buildingPack;
 
     /// <summary>The pack of a moved, renamed or new model is built first, with its progress on the model's card; then the engine starts.</summary>
     private async Task BuildPackThenStart()
@@ -273,6 +301,7 @@ public sealed class EngineHost : IDisposable
             VisionVocab = vision.ElementAtOrDefault(1),
             Draft = Store.DraftPath(m),
             Rpc = rpc,
+            Parallel = kind == EngineKind.Llama && rpc == null ? TeamOf(Index)?.Slots ?? 1 : 1,
         });
         if (rpc != null)
         {

@@ -36,6 +36,18 @@ public static class WorkspaceNotes
         return TextLimit.Prefix(text, MaxPromptCharacters / 2) + "\n…\n" + TextLimit.Suffix(text, MaxPromptCharacters / 2);
     }
 
+    /// <summary>What the user wrote, above the lessons: a change there reaches a conversation that is already going.</summary>
+    public static string UserPart(string text)
+    {
+        // the lessons start at the marker, or at their heading when someone wrote them without it
+        var heading = "## " + L("Geleerd");
+        int end = text.IndexOf(Marker, StringComparison.Ordinal);
+        if (end < 0) end = text.IndexOf(MacMarker, StringComparison.Ordinal);
+        if (end < 0) end = text.IndexOf("\n" + heading, StringComparison.Ordinal);
+        var part = (end < 0 ? text : text[..end]).Trim();
+        return (part.EndsWith(heading, StringComparison.Ordinal) ? part[..^heading.Length] : part).Trim();
+    }
+
     public static DateTime? Modified(string folder)
     {
         var file = PathIn(folder);

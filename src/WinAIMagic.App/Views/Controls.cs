@@ -597,6 +597,7 @@ public sealed partial class StatusPill : Grid
         bool both = app.FastEngine?.State.Status is EngineStatus.Running or EngineStatus.Starting;
         if (Part(app.EngineState, app.Host.Engine?.Model?.ShortName ?? app.Host.SelectedModel?.ShortName, both ? L("Zwaar") : null) is { } heavy) parts.Add(heavy);
         if (app.FastEngine is { } fast && Part(fast.State, fast.Model?.ShortName, L("Snel")) is { } quick) parts.Add(quick);
+        if (app.TeamEngines.Second is { } second && Part(second.State, second.Model?.ShortName, L("Studio")) is { } team) parts.Add(team);
         if (app.Host.Images.Busy) parts.Add((L($"{app.Host.ImageModel?.ShortName ?? L("Beeld")} tekent"), Theme.Mint, 1));
         var color = parts.Count == 0 ? Theme.Rgb(140, 145, 160) : parts.MaxBy(p => p.Rank).Color;
         text.MaxWidth = 520;

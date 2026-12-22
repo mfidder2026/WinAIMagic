@@ -29,6 +29,10 @@ public sealed record ToolActivity
     /// <summary>Small copies of the pictures the step made (an emulator screenshot), so the user can watch along.</summary>
     public List<Attachment>? Images { get; set; }
     public bool? Denied { get; set; }
+    /// <summary>What the step changed in the work folder; it can be put back from the chat (FileSnapshots).</summary>
+    public FileChange? Change { get; set; }
+    /// <summary>Why the step has no snapshot to put back.</summary>
+    public string? NoSnapshot { get; set; }
 }
 
 public enum ChatRole { System, User, Assistant, Tool }
@@ -92,6 +96,24 @@ public sealed class Conversation : IJsonOnDeserializing
     public bool? Hidden { get; set; }
     /// <summary>The Telegram account this conversation talks with (Instellingen → Telegram), if any.</summary>
     public long? Telegram { get; set; }
+    /// <summary>From the shared chat page (Instellingen → Delen): the browser that made it (a random id it keeps), so each colleague
+    /// sees only their own conversations.</summary>
+    public string? Web { get; set; }
+    /// <summary>The Studio: the role this conversation plays ("regisseur" for the director), and for an agent the director's
+    /// conversation and the agent's name (programmeur-1).</summary>
+    public string? StudioRole { get; set; }
+    public Guid? StudioLead { get; set; }
+    public string? StudioAgent { get; set; }
+    /// <summary>What the director let this agent write (patterns in the project folder); null: its role's own list.</summary>
+    public List<string>? StudioWrites { get; set; }
+    /// <summary>An attempt (one of two or three at one step, StudioAttempts): its git branch; its worktree is Workspace.</summary>
+    public string? StudioAttempt { get; set; }
+    /// <summary>What became of an attempt: "chosen" (merged into the project) or "dropped".</summary>
+    public string? StudioOutcome { get; set; }
+    /// <summary>The project's fixed check (the director's conversation): a command the harness runs after each agent.</summary>
+    public string? StudioCheck { get; set; }
+    /// <summary>The project is finished: the director's last answer ended with its own word for it. A new question clears it.</summary>
+    public bool? StudioDone { get; set; }
     /// <summary>The notes (WINAIMAGIC.md, general and per folder) and the skill list as they were when this conversation began:
     /// its system prompt stays the same, so the engine reuses what it read (and a saved state still fits). "" is no file.
     /// A change counts for new conversations, and for this one after its summary.</summary>
@@ -163,6 +185,14 @@ public sealed class ConversationStore
     /// <summary>A conversation changed (its id), or the list did (null). On the thread that made the change.</summary>
     public event Action<Guid?>? Changed;
 
+    /// <summary>The index the user searches with; what it finds comes from SearchSources.</summary>
+    public ConversationSearch Search { get; } = new(Path.ChangeExtension(Paths.ConversationsFile, ".search.sqlite"));
+
+    public IReadOnlyList<ConversationSearch.Source> SearchSources()
+    {
+        lock (gate) return [.. Conversations.Select(ConversationSearch.Source.Of).OfType<ConversationSearch.Source>()];
+    }
+
     public ConversationStore()
     {
         Load();
@@ -204,15 +234,19 @@ public sealed class ConversationStore
     {
         if (Conversations.Count == 0) return;
         var first = Conversations[0];
-        if (first.Messages.Count > 0 || first.Workspace != null || Settings.Shared.Workspace.Length == 0) return;
+        if (!IsFresh(first) || first.Workspace != null || Settings.Shared.Workspace.Length == 0) return;
         first.Workspace = Settings.Shared.Workspace;
     }
+
+    /// <summary>Still empty and the user's own. A colleague's empty conversation from the chat page must not become the user's new one, and
+    /// above all not get the user's folder.</summary>
+    private static bool IsFresh(Conversation c) => c is { Messages.Count: 0, Web: null, Telegram: null, Task: null };
 
     public void NewConversation()
     {
         lock (gate)
         {
-            if (Conversations.Count == 0 || Conversations[0].Messages.Count > 0) Conversations.Insert(0, new Conversation());
+            if (Conversations.Count == 0 || !IsFresh(Conversations[0])) Conversations.Insert(0, new Conversation());
             StartInLastFolder();
             Selection = Conversations[0].Id;
         }
@@ -226,17 +260,38 @@ public sealed class ConversationStore
         Changed?.Invoke(null);
     }
 
+    /// <summary>Right below another one: a Studio's agents under their director.</summary>
+    public void InsertAfter(Conversation c, Guid above)
+    {
+        lock (gate) Conversations.Insert(Conversations.FindIndex(x => x.Id == above) + 1, c);
+        Changed?.Invoke(null);
+    }
+
+    /// <summary>The conversations that fit, in the order of the list; runs on other threads may add to the list meanwhile.</summary>
+    public IReadOnlyList<Conversation> Where(Func<Conversation, bool> fits)
+    {
+        lock (gate) return [.. Conversations.Where(fits)];
+    }
+
     public void Delete(Guid id)
     {
+        List<Guid> gone;
         lock (gate)
         {
-            Conversations.RemoveAll(c => c.Id == id);
+            // a Studio's agents are listed under their director only: they go with it
+            gone = [.. Conversations.Where(c => c.Id == id || c.StudioLead == id).Select(c => c.Id)];
+            Conversations.RemoveAll(c => gone.Contains(c.Id));
             if (Conversations.Count == 0) Conversations = [new Conversation()];
             StartInLastFolder();
             if (Selection == id) Selection = Conversations[0].Id;
         }
-        // what the engine had read of it goes too
-        SlotKeeper.ForgetAll(id);
+        // what the engine had read of it goes too, and the server a command of it left running
+        foreach (var one in gone)
+        {
+            SlotKeeper.ForgetAll(one);
+            BackgroundPrograms.Stop(one);
+        }
+        Task.Run(() => { foreach (var one in gone) Search.Remove(one); });
         Save();
         Changed?.Invoke(null);
     }

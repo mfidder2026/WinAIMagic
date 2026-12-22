@@ -39,27 +39,52 @@ public sealed class LiveMetrics : IDisposable
     private int tokenCount;
     private double lastTokenRate;
     private DateTime lastStream = DateTime.MinValue;
-    private int? lastDecoded;
+    private IReadOnlyDictionary<int, int>? lastDecoded;
     private double? engineRate;
-    private int? lastDecodedSecond;
-    private double? secondRate;
-    private bool secondActive;
 
-    /// <summary>The second engine (documents, a description for an image); its writing counts on the gauge too.</summary>
-    public Func<IEngine?>? Second { get; set; }
-
-    /// <summary>The second engine runs: sample twice a second and ask it what it writes.</summary>
-    public bool SecondActive
+    /// <summary>An engine beside the app's own; its writing counts on the gauge too.</summary>
+    public sealed class ExtraEngine
     {
-        get => secondActive;
-        set
+        private readonly LiveMetrics owner;
+        private IReadOnlyDictionary<int, int>? lastDecoded;
+        private bool active, polling;
+
+        internal ExtraEngine(LiveMetrics owner) => this.owner = owner;
+
+        public Func<IEngine?>? Engine { get; set; }
+        internal double? Rate { get; private set; }
+
+        /// <summary>It runs: sample twice a second and ask it what it writes.</summary>
+        public bool Active
         {
-            if (secondActive == value) return;
-            secondActive = value;
-            if (!value) { secondRate = null; lastDecodedSecond = null; }
-            Retime();
+            get => active;
+            set
+            {
+                if (active == value) return;
+                active = value;
+                if (!value) { Rate = null; lastDecoded = null; }
+                owner.Retime();
+            }
+        }
+
+        internal void Poll(double dt)
+        {
+            if (!active) { Rate = null; return; }
+            var e = Engine?.Invoke();
+            if (e == null || polling) return;
+            polling = true;
+            Task.Run(async () =>
+            {
+                try { Rate = NextRate(await e.PollActivity(), ref lastDecoded, dt, Rate); }
+                finally { polling = false; }
+            });
         }
     }
+
+    /// <summary>The fast engine (documents, a description for an image).</summary>
+    public ExtraEngine FastEngine { get; }
+    /// <summary>The Studio's engine for its second model.</summary>
+    public ExtraEngine StudioSecond { get; }
     private EngineActivity? lastActivity;
     private bool polling, sampling;
     private (ulong Busy, ulong Total)? lastCpu;
@@ -71,6 +96,8 @@ public sealed class LiveMetrics : IDisposable
         this.engine = engine;
         this.adapterLuid = adapterLuid;
         vramTotalGb = vramTotal / 1e9;
+        FastEngine = new ExtraEngine(this);
+        StudioSecond = new ExtraEngine(this);
         timer = new Timer(_ => TakeSample(), null, IdleInterval, IdleInterval);
     }
 
@@ -110,7 +137,7 @@ public sealed class LiveMetrics : IDisposable
 
     private void Retime()
     {
-        var interval = fast || secondActive || imageRate != null ? ActiveInterval : IdleInterval;
+        var interval = fast || FastEngine.Active || StudioSecond.Active || imageRate != null ? ActiveInterval : IdleInterval;
         timer.Change(interval, interval);
     }
 
@@ -156,11 +183,12 @@ public sealed class LiveMetrics : IDisposable
             // an engine that stopped says nothing any more: its last speed must not stay on the gauge
             if (fast) PollEngine(dt);
             else { engineRate = null; lastDecoded = null; EngineBusy = false; }
-            if (secondActive) PollSecond(dt);
-            else secondRate = null;
+            FastEngine.Poll(dt);
+            StudioSecond.Poll(dt);
             int streamed = Interlocked.Exchange(ref tokenCount, 0);
             // the engine's own count when it answers (any client: this app, the API, tools), else the tokens this app streamed
-            double? engines = engineRate is null && secondRate is null ? null : (engineRate ?? 0) + (secondRate ?? 0);
+            double?[] rates = [engineRate, FastEngine.Rate, StudioSecond.Rate];
+            double? engines = rates.All(r => r is null) ? null : rates.Sum(r => r ?? 0);
             double inst = imageRate ?? engines ?? streamed / dt;
             bool idle = imageRate is double ir ? ir == 0 : engines is double r ? r == 0 : (now - lastStream).TotalSeconds > 1.5;
             // smooth the token rate a little; drop to zero shortly after the stream stops
@@ -197,34 +225,25 @@ public sealed class LiveMetrics : IDisposable
         }
     }
 
-    /// <summary>The next rate from what the engine says: its own figure, or the difference in tokens written since the last look;
-    /// a new answer starts again from 0. Null: the engine does not answer.</summary>
-    internal static double? NextRate(EngineActivity? a, ref int? lastDecoded, double dt, double? previous)
+    /// <summary>The next rate from what the engine says: its own figure, or the difference in tokens written since the last look,
+    /// summed over the slots that write; a new answer in a slot starts again from 0. Null: the engine does not answer.</summary>
+    internal static double? NextRate(EngineActivity? a, ref IReadOnlyDictionary<int, int>? lastDecoded, double dt, double? previous)
     {
         if (a == null) { lastDecoded = null; return null; }
         if (!a.Busy) { lastDecoded = null; return 0; }
         if (a.TokS is double t) { lastDecoded = null; return t; }
+        var now = a.Slots ?? (a.Decoded is int one ? new Dictionary<int, int> { [0] = one } : null);
+        if (now == null) return previous;
         double? rate = previous;
-        if (a.Decoded is int decoded)
+        if (lastDecoded is { } last)
         {
-            if (lastDecoded is int last) rate = (decoded >= last ? decoded - last : decoded) / dt;
-            lastDecoded = decoded;
+            int written = 0;
+            foreach (var (slot, decoded) in now)
+                if (last.TryGetValue(slot, out int before)) written += decoded >= before ? decoded - before : decoded;
+            rate = written / dt;
         }
+        lastDecoded = now;
         return rate;
-    }
-
-    private bool pollingSecond;
-
-    private void PollSecond(double dt)
-    {
-        var e = Second?.Invoke();
-        if (e == null || pollingSecond) return;
-        pollingSecond = true;
-        Task.Run(async () =>
-        {
-            try { secondRate = NextRate(await e.PollActivity(), ref lastDecodedSecond, dt, secondRate); }
-            finally { pollingSecond = false; }
-        });
     }
 
     private void PollEngine(double dt)
@@ -322,14 +341,17 @@ internal sealed class PdhCounters : IDisposable
         return perEngine.Count == 0 ? 0 : Math.Min(100, perEngine.Values.Max());
     }
 
+    /// <summary>An instance of this card; any card when none is known.</summary>
+    internal static bool OnAdapter(string name, long adapterLuid) =>
+        adapterLuid == 0 || name.Contains($"luid_0x{(uint)(adapterLuid >> 32):X8}_0x{(uint)adapterLuid:X8}", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Instances: luid_0x00000000_0x0000C1D2_phys_0. The chosen card's when known, else the fullest.</summary>
     internal static ulong VramUsed(IReadOnlyList<(string Name, double Value)> values, long adapterLuid)
     {
         if (adapterLuid != 0)
         {
-            string wanted = $"luid_0x{(uint)(adapterLuid >> 32):X8}_0x{(uint)adapterLuid:X8}";
             foreach (var (name, value) in values)
-                if (name.StartsWith(wanted, StringComparison.OrdinalIgnoreCase)) return (ulong)value;
+                if (OnAdapter(name, adapterLuid)) return (ulong)value;
         }
         return values.Count == 0 ? 0 : (ulong)values.Max(v => v.Value);
     }
@@ -347,7 +369,7 @@ internal sealed class PdhCounters : IDisposable
         return (model, total);
     }
 
-    private static unsafe List<(string Name, double Value)> Values(IntPtr counter)
+    internal static unsafe List<(string Name, double Value)> Values(IntPtr counter)
     {
         var list = new List<(string, double)>();
         if (counter == IntPtr.Zero) return list;
@@ -381,9 +403,9 @@ internal sealed class PdhCounters : IDisposable
     private const uint PDH_FMT_DOUBLE = 0x200, PDH_FMT_NOCAP100 = 0x8000;
     private const int PDH_MORE_DATA = unchecked((int)0x800007D2);
 
-    [DllImport("pdh.dll", CharSet = CharSet.Unicode)] private static extern int PdhOpenQueryW(string? source, IntPtr user, out IntPtr query);
-    [DllImport("pdh.dll", CharSet = CharSet.Unicode)] private static extern int PdhAddEnglishCounterW(IntPtr query, string path, IntPtr user, out IntPtr counter);
-    [DllImport("pdh.dll")] private static extern int PdhCollectQueryData(IntPtr query);
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)] internal static extern int PdhOpenQueryW(string? source, IntPtr user, out IntPtr query);
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)] internal static extern int PdhAddEnglishCounterW(IntPtr query, string path, IntPtr user, out IntPtr counter);
+    [DllImport("pdh.dll")] internal static extern int PdhCollectQueryData(IntPtr query);
     [DllImport("pdh.dll", CharSet = CharSet.Unicode)] private static extern int PdhGetFormattedCounterArrayW(IntPtr counter, uint format, ref uint size, ref uint count, IntPtr buffer);
-    [DllImport("pdh.dll")] private static extern int PdhCloseQuery(IntPtr query);
+    [DllImport("pdh.dll")] internal static extern int PdhCloseQuery(IntPtr query);
 }

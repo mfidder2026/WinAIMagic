@@ -13,7 +13,7 @@ With system management you ask the model to look at this PC or set it up, in pla
 System management is on by default. Turn it off under Settings → **System management** → **The model may look at this PC and set it up**; the model then gets no tools for this PC.
 
 ## Looking and changing
-- **Looking** (diagnosis): the model reads settings with one PowerShell command at a time, from a fixed list that cannot change anything. By default it may do that without asking.
+- **Looking** (diagnosis): the model reads settings with one PowerShell command at a time, from a fixed list that cannot change anything. By default it may do that without asking. The app refuses a command that names a place with keys, passwords, browser profiles, mail or WinAIMagic's own data, as long as **Run commands in a sandbox** is on (Settings → Work folder).
 - **Changing**: the model makes a **plan**. You see every step, with the value that is there now. Only after **Allow** does the app run the plan. Then the app reads every value again, as a check. A step that fails stops the plan.
 
 Set both rights under Settings → System management: **Allow**, **Ask first** or **Deny**.

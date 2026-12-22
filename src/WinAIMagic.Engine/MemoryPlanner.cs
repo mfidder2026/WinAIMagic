@@ -70,6 +70,13 @@ public sealed record MemoryPlan
     public ulong VramPredicted => Dense + Overhead + GpuExperts + ExpertCache;
 }
 
+/// <summary>The Studio's second model beside the first (`MemoryPlanner.Second`).</summary>
+/// <param name="OnCard">Its dense weights and contexts lie on the card beside the first model; else it runs on the processor.</param>
+public sealed record SecondPlan(MemoryPlan Plan, bool OnCard, int Slots)
+{
+    public int Context => Plan.ContextSize / Slots;
+}
+
 /// <summary>A pure function of the model, the PC and the settings; no state, no hardware calls.</summary>
 public static class MemoryPlanner
 {
@@ -107,6 +114,19 @@ public static class MemoryPlanner
     /// Ministral; q8_0 itself takes 34 bytes per 32 values against 64).</summary>
     public static ulong KvPerToken(GGUFIndex index, SystemInfo s) =>
         EightBitKv(s) ? index.KvBytesPerToken * 11 / 20 : index.KvBytesPerToken;
+    /// <summary>What a context takes on the card: the cache, and the part of the compute buffers that grows with it.</summary>
+    private static ulong ContextBytes(GGUFIndex index, SystemInfo s, int context) =>
+        KvPerToken(index, s) * (ulong)context + index.BufferBytesPerToken * (ulong)Math.Max(0, context - GGUFIndex.FlatBuffersContext);
+
+    /// <summary>How many tokens fit in this much memory (the other way round).</summary>
+    private static ulong TokensIn(ulong room, GGUFIndex index, SystemInfo s)
+    {
+        ulong perToken = KvPerToken(index, s), flat = GGUFIndex.FlatBuffersContext;
+        ulong tokens = room / perToken;
+        if (index.BufferBytesPerToken == 0 || tokens <= flat) return tokens;
+        return flat + (room - perToken * flat) / (perToken + index.BufferBytesPerToken);
+    }
+
     /// <summary>The context of a model without experts where memory is short: its cache would push out weights that every token reads.
     /// Not less: the app's system prompt and its tools take part of it, and 4K saves nothing. With a limit on the working set, Ministral writes
     /// 5 tok/s at 5 GB and 0.7 tok/s at 4.5 GB, at 8K and at 4K alike. Not measured on a real PC, whose SSD would make the second figure worse.</summary>
@@ -248,13 +268,13 @@ public static class MemoryPlanner
         ulong budget = limit + RamBudget(s), fixedBytes = weights + MinimumOverhead + visionBytes;
         ulong perToken = KvPerToken(index, s);
         if (fixedBytes >= budget || perToken == 0) return 0;
-        ulong kvTokens = (budget - fixedBytes) / perToken;
+        ulong kvTokens = TokensIn(budget - fixedBytes, index, s);
         ulong fixedOnCard = index.DenseBytes + Buffers(index) + visionBytes;
         // without experts the whole model on the card comes first, and on a smaller card a part of it, with a small context
         if (s.HasGpu && index.ExpertBytes == 0)
             kvTokens = Math.Min(kvTokens, Math.Max(Sub(limit, fixedOnCard + KvBase) / perToken, PlainSmallContext));
         // the KV cache lives on the card, unless not even the dense weights do
-        else if (s.HasGpu && limit >= fixedOnCard) kvTokens = Math.Min(kvTokens, (limit - fixedOnCard) / perToken);
+        else if (s.HasGpu && limit >= fixedOnCard + KvBase) kvTokens = Math.Min(kvTokens, TokensIn(limit - fixedOnCard - KvBase, index, s));
         // a model without experts that only just fits keeps the context it would get when it did not fit: the system prompt and
         // the tools need it (a 3B model without experts on 12 GB without a card came to 4K)
         return Math.Max(index.ExpertBytes == 0 ? PlainSmallContext : 4096, (int)Math.Min(kvTokens, int.MaxValue) / 4096 * 4096);
@@ -272,6 +292,75 @@ public static class MemoryPlanner
         int chosen = index.ContextLength > 0 ? Math.Min(setting, index.ContextLength) : setting;
         if (cluster || ContextRoom(index, s, vision, engine) is not int room) return chosen;
         return Math.Min(chosen, room);
+    }
+
+    /// <summary>The context an agent of the Studio works well with, and the least it can do with: its instructions and tools, a few
+    /// files and what it did take that much.</summary>
+    public const int AgentContext = 65_536, SmallAgentContext = 32_768, LeastAgentContext = 16_384;
+
+    /// <summary>The Studio's agents on one engine: how many answers it writes at once, and the context of each. On a PC a context
+    /// lies on the card, where it pushes experts out to RAM. So all agents together take at most half of what the card has beside
+    /// the dense weights, unless every expert is there already; a smaller card writes fewer answers at once, and the other agents
+    /// wait for their turn. One at a time, with the usual context, for a model that reads from the SSD (each answer would push the
+    /// other's experts out) and on the main engine, which writes one answer at a time. `second`: what the second model takes on the
+    /// card (`OnTheCard`), kept free there when each agent still gets a context it works well with.</summary>
+    public static (int Slots, int Context)? Team(GGUFIndex index, SystemInfo s, bool vision, EngineKind engine, int wanted, ulong second = 0)
+    {
+        if (engine == EngineKind.Tiered || wanted <= 1 || !FitsWhole(index, s, engine)) return null;
+        if (ContextRoom(index, s, vision, engine) is not int room || room < LeastAgentContext) return null;
+        int longest = index.ContextLength > 0 ? index.ContextLength : AgentContext;
+        // with every expert on the card, the rest of the card is free for the contexts
+        ulong beside = s.HasGpu ? Sub(LlamaVramLimit(s), index.DenseBytes + index.ExpertBytes + Buffers(index) + KvBase + (vision ? VisionBytes : 0)) : 0;
+        if (beside >= second + ContextBytes(index, s, wanted * AgentContext)) beside -= second;
+        int free = KvPerToken(index, s) == 0 ? 0 : (int)Math.Min(TokensIn(beside, index, s), (ulong)room);
+        int share = s.HasGpu && index.ExpertBytes > 0 ? room / 2 : room;
+        int each = Math.Max(Math.Min(share / wanted, AgentContext), free / wanted);
+        int slots = wanted;
+        if (each < SmallAgentContext && each < longest)
+        {
+            slots = Math.Clamp(room / SmallAgentContext, 1, wanted);
+            each = Math.Min(room / slots, AgentContext);
+            // two agents with less are better off than one at a time: the director's place in the engine stays while an agent works
+            if (slots == 1 && room / 2 >= LeastAgentContext) (slots, each) = (2, room / 2);
+        }
+        each = Math.Min(each, longest) / 4096 * 4096;
+        return slots < 2 || each < LeastAgentContext ? null : (slots, each);
+    }
+
+    /// <summary>What a model takes on the card with all its experts there and `slots` agents.</summary>
+    public static ulong OnTheCard(GGUFIndex index, SystemInfo s, int slots) =>
+        index.DenseBytes + index.ExpertBytes + Buffers(index) + KvBase + ContextBytes(index, s, slots * AgentContext);
+
+    /// <summary>What a model with this plan leaves of the PC for another program.</summary>
+    public static SystemInfo Beside(SystemInfo s, MemoryPlan first)
+    {
+        ulong others = s.VramFree is ulong free ? Sub(s.VramTotal, free) : s.DrivesDisplay ? DesktopVram : 0;
+        ulong card = s.HasGpu ? Math.Min(first.VramPredicted, LlamaVramLimit(s)) : 0;
+        // what the plan counts for the card and the card has no room for is in RAM too
+        ulong ram = first.RamExperts + first.KvRam + Sub(first.VramPredicted, card);
+        return s with { RamTotal = Sub(s.RamTotal, ram), RamAvailable = Sub(s.RamAvailable, ram), VramFree = s.HasGpu ? Sub(s.VramTotal, others + card) : null };
+    }
+
+    /// <summary>The Studio's second model beside the first: on the card when its dense weights and contexts still fit there, else on
+    /// the processor, which needs nothing of the card. Whole in memory or not at all: reading from the SSD would hold the first model
+    /// up. `reserve`: RAM kept for the image model. Null: no room.</summary>
+    public static SecondPlan? Second(GGUFIndex index, SystemInfo s, MemoryPlan first, int wanted, ulong reserve = 0)
+    {
+        // a model that reads from the SSD, and the main engine's pool, use all the memory there is
+        if (!first.FitsInMemory) return null;
+        var rest = Beside(s, first);
+        rest = rest with { RamTotal = Sub(rest.RamTotal, reserve) };
+        return (s.HasGpu ? On(rest, true) : null)
+            ?? On(rest with { HasGpu = false, VramTotal = 0, VramFree = null, VramReserve = 0, DrivesDisplay = false, UnifiedMemory = false }, false);
+
+        SecondPlan? On(SystemInfo pc, bool card)
+        {
+            if (!FitsWhole(index, pc, EngineKind.Llama)) return null;
+            var (slots, context) = Team(index, pc, false, EngineKind.Llama, wanted) ?? (1, ContextSize(index, pc, AgentContext, false, EngineKind.Llama));
+            if (context < LeastAgentContext) return null;
+            var plan = Plan(index, pc, slots * context, false);
+            return plan.FitsInMemory && (!card || plan.GpuLayers == 999) ? new SecondPlan(plan, card, slots) : null;
+        }
     }
 
     /// <summary>Vision when it is on and downloaded, unless it would leave the model too little room: then the model goes first.</summary>
@@ -343,7 +432,7 @@ public static class MemoryPlanner
         var perLayer = index.ExpertBytesPerLayer;
         int layers = Math.Max(index.LayerCount, LastLayer(index) + 1);
         ulong buffers = Buffers(index);
-        ulong kv = KvPerToken(index, s) * (ulong)context + KvBase;
+        ulong kv = ContextBytes(index, s, context) + KvBase;
         ulong overhead = kv + buffers + (vision ? VisionBytes : 0);
         ulong limit = LlamaVramLimit(s), ram = RamBudget(s);
 

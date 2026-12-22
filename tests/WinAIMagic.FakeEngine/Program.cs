@@ -13,6 +13,7 @@ using System.Text;
 //   --ignore-break      a break does not stop it
 //   --delay-health MS   /health answers 503 for this long
 //   --idle              /slots says that nothing is being worked on
+//   --break-gpu MS      says, this long after the app saw it was up, that its GPU backend is lost
 //   --print-name        prints lines with the upstream project's name in them, as a real engine does
 
 string Arg(string name, string fallback = "")
@@ -121,10 +122,19 @@ Console.Out.Flush();
 int port = int.Parse(Arg("--port", "0"));
 int delay = int.Parse(Arg("--delay-health", "0"));
 var clock = Stopwatch.StartNew();
+var seen = new TaskCompletionSource();
 if (port > 0)
 {
     var listener = new TcpListener(IPAddress.Loopback, port);
     listener.Start();
+    if (Has("--break-gpu"))
+        _ = Task.Run(async () =>
+        {
+            await seen.Task;
+            await Task.Delay(int.Parse(Arg("--break-gpu")));
+            Console.WriteLine("E graph_compute: backend is in error state from a previous command buffer failure");
+            Console.Out.Flush();
+        });
     _ = Task.Run(async () =>
     {
         int decoded = 0;
@@ -142,7 +152,7 @@ if (port > 0)
                     var path = head.Split(' ').ElementAtOrDefault(1) ?? "/";
                     int status = 200;
                     string body = "{}";
-                    if (path == "/health") { if (clock.ElapsedMilliseconds < delay) status = 503; else body = "{\"status\":\"ok\"}"; }
+                    if (path == "/health") { if (clock.ElapsedMilliseconds < delay) status = 503; else { body = "{\"status\":\"ok\"}"; seen.TrySetResult(); } }
                     else if (path == "/slots") body = "[{\"id\":0,\"is_processing\":" + (Has("--idle") ? "false" : "true") + ",\"next_token\":[{\"n_decoded\":" + Interlocked.Add(ref decoded, 10) + "}]}]";
                     else if (path == "/metrics") body = "{\"live\":{\"state\":\"generating\",\"tok_s\":12.5},\"tiers\":{\"now\":{\"vram_hit\":0.8}},\"hardware\":{\"gpu\":{\"temp\":61}}}";
                     else if (path.StartsWith("/v1/chat/completions"))

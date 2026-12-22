@@ -24,7 +24,7 @@ internal sealed class DocumentEngineHost : IDocumentEngines, IDisposable
     public DocumentEngineHost(AppState app)
     {
         this.app = app;
-        app.Host.Metrics.Second = () => fast;
+        app.Host.Metrics.FastEngine.Engine = () => fast;
         app.Changed += () => StateChanged?.Invoke();
     }
 
@@ -95,7 +95,7 @@ internal sealed class DocumentEngineHost : IDocumentEngines, IDisposable
         engine.StateChanged += state =>
         {
             // the gauge counts what the second engine writes too
-            Host.Metrics.SecondActive = state.IsActive;
+            Host.Metrics.FastEngine.Active = state.IsActive;
             app.Notify();
         };
         fast?.Dispose();

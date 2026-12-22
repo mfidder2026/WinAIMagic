@@ -1,6 +1,6 @@
-# Parity with MacAIMagic 1.14.22 (WinAIMagic 1.14.44)
+# Parity with MacAIMagic 1.14.51 (WinAIMagic 1.14.51)
 
-How this version relates to MacAIMagic at commit `9b012bd`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
+How this version relates to MacAIMagic at commit `4ddaf31`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
 
 ## Questions for the Mac
 
@@ -54,8 +54,84 @@ The questions as they were asked:
 | `Chat/Agent/BrowserTools` | `Chat/Agent/BrowserTools`, `App/BrowserWindow` (WebView2) | Done; the page script is the Mac's, its arguments go in as JSON |
 | `Chat/Agent/ComputerTools` | `Chat/Agent/ComputerTools` (UI Automation, SendInput) | Adapted: programs by .exe path, a Windows never-list, no Alt+F4 or Windows key |
 | `Support/Voice`, `ModernSpeech`, `AgentSettingsView` | `App/Speech`, `App/Microphone`, `Engine/SpeechEngine`, `Chat/Agent/SpeechText`, `App/Views/AgentTab` | Adapted: reading aloud with Windows' voices; speaking and Telegram voice messages through the speech engine with Whisper large-v3-turbo instead of SpeechAnalyzer, both on the PC |
+| `Chat/Studio`, `StudioController`, `StudioHarness`, `StudioSprites`, `Views/StudioView`, `StudioChatBar` | `Chat/Team/*` (`StudioRoles`, `StudioTeam`, `StudioHarness`, `StudioTools`, `StudioSprites`), `App/StudioEngines`, `App/Views/TeamPage` | Adapted: the slots and the second model come from `MemoryPlanner.Team` and `Second` (`Studio/` here is the documents' DocumentStudio) |
+| `Chat/CommandSandbox`, `GitGuard` | `Chat/CommandSandbox`, `FencedFolders`, `IntegrityLabel`, `SandboxOpener`, `GitGuard`, `SecretNames` | Redesigned: Windows integrity levels instead of sandbox-exec |
+| `Chat/FileSnapshots`, `Views/ChangesCard` | `Chat/FileSnapshots`, `TextDiff`, `RestoreSteps`, `App/Views/ChangesCard` | Adapted: a store of the app's own, git is not needed |
+| `Chat/ShareServer`, `ShareActivity`, `WebChats`, `OwnerPhone`, `Views/ShareSettingsView`, `web/index.html` | `Chat/Share/*` (same names, `ShareHttp`, `ShareNetwork`, `QrCode`), `App/AppShare`, `App/Views/SharePane`, `Core/Resources/web/index.html` | Adapted: a server on a socket of its own, no URL ACL or administrator needed |
+| `Chat/ConversationSearch`, `Memory`, `Views/SearchViews` | `Chat/ConversationSearch` (Microsoft.Data.Sqlite, FTS5), `Memory`, `App/Views/SearchViews`, `MemoryPane` | Done |
+| `Support/CodeColors` | `Chat/CodeColors`, `App/Views/CodeInk` | Done |
+| `Support/Slowdown` | `Engine/Slowdown`, `App/Views/SlowdownBanner` | Adapted: VRAM taken by another program, RAM, battery and charger, power plan, a processor held back |
+| `Support/AppLog`, `Views/LogsView` | `Core/Support/AppLog`, `App/AppLogging`, `App/Views/LogPage` | Done |
+| `Support/SuperVoice`, `Views/SuperVoiceViews` | none | Waits until the owner has heard it on the Mac |
 
 ## Taken over since the first port
+
+### Up to `4ddaf31` (Mac 1.14.23 to 1.14.51): the Studio, sharing, a fence around commands, search and memory
+
+59 changes and 28 release commits. Per subject, with the Mac commits it comes from. What was run is what ran on the development PC (no NVIDIA card); a stand-in is a scripted model.
+
+**The Studio** (`5d49fb7`, `2d16a86`, `8e71574`, `665d979`, `929a1b1`, `fe17895`, `4137884`, `a10bad1`, `387d384`, `2b63092`, `68fe7f3`, `4327a66`, `1ac6189`, `ff4010f`, `f122cb2`, `e3ac4f4`, `ad27f00`, `e37d29d`, `44732ee`, `f9663fc`, `f145c3a`), adapted:
+
+- `StudioController` is `Chat/Team/StudioTeam` (without the screen or an engine: `IStudioHost` gives it those, so its 11 tests run on a stand-in), `StudioHarness`, `StudioRoles`, `StudioSprites` and `StudioTools` beside it; `App/StudioEngines` loads the engines and draws; `App/Views/TeamPage` holds the page, the team dialog, the bar above a Studio conversation and the strip of loading models.
+- **Memory is the part that differs.** The Mac divides one pool. Here `MemoryPlanner.Team` gives the slots only to a model that lies whole in VRAM + RAM on the second engine: one that streams from the SSD, or runs on the main engine, does the team's work one by one, and the page says so. `MemoryPlanner.Second` puts the second model on the card when it fits beside the team's, else on the processor, whole in memory, else it is not offered. Computed: Qwen4 gives four agents 61,440 tokens each on a 16 GB card and two about 37,000 to 41,000 on 8 GB; its second model goes on the processor there, and beside it on a card of about 80 GB. With 32 GB of RAM and no card there is no room for a second one of that size.
+- **draw_image** draws 512 × 512 beside the engines when the card or the RAM has room for it, waits up to ten minutes for that room, and refuses in words otherwise. The sprite converter is the Mac's.
+- The director may not change files through the shell (`f122cb2`): the refused commands are PowerShell's (`Set-Content`, `Add-Content`, `Out-File`, `Tee-Object`, `[IO.File]::Write…`, a redirect into a code file) beside `sed -i`. A script it starts can still write: this keeps an honest model to its role, it is no fence.
+- Text typed to a director whose engine cannot start stays in the input field. On the Mac it was lost.
+- "Klaar" on a project is kept with the conversation (`StudioDone`): the word itself is taken out of the answer, so the page could never read it back. Worth a look on the Mac: `StudioView` looks for an answer that starts with KLAAR.
+- The rounds show their age in the app's language; git gives it in English.
+- Run with a real model on the development PC, without a card: Ling-3.0-tiny Q4 as the team, three slots of 65,536 on one engine, commands forbidden. The director started three agents in one answer, the three wrote at the same time, and two were refused a file outside their role, as meant. Seven minutes were too short for a finished file; Ling is too small a model for this work.
+- Not run: a team with a model that can do the work, a team on a video card, the second engine beside the first with a real model, drawing beside the engines.
+
+**The catalog** (`8e71574`, `362a305`, `c5610ba`, `6d4384b`): DeepSeek-V4.1-Flash-1214 Compact, Qwen4-35B-A3B IQ4_XS and Qwen3-Coder-Next Q4, with the Mac's files and hashes. None was loaded here; what fits where is computed. The IQ4_XS is worth its place on a PC without a card and 32 GB of RAM: it fits with a context of 65,536, where the Q4 gets 8,192. On an 8 GB card with 24 GB of RAM it fits and the Q4 streams.
+
+**MiniMax's image files** had gone from the server: the first maker's repository answers 401, so every version up to 1.14.44 can no longer download them. The catalog now names a mirror at one commit, compared before with MiniMax's own model: the same 523 tensors by name, type and shape, and a piece at the start and in the middle of each byte for byte the same. The whole file was not compared and MiniMax was not run with an image. The Mac does not have MiniMax.
+
+**The engine:**
+
+- An engine whose graphics backend ran out of memory or was lost starts again by itself, at most three times an hour (`4327a66`).
+- An error inside the stream is an error in the chat (`a10bad1`), and the gauge counts every busy slot and the Studio's second engine (`2b63092`).
+- DeepSeek's context is counted at about 21,500 bytes a token beyond 64K (`8c65f41`): the Mac's measurement, an estimate here.
+- `456659a` (room for other programs on the GPU) was here already: the plan starts from the VRAM that is really free and keeps a margin for the display. Its new figure for Qwen's experts was not taken: 16,000 bytes was measured here.
+- `359f6f3` (stuck at 98% with address 0.0.0.0): 0.0.0.0 was asked at this pc's own address here already; now also `::` and `*`.
+
+**The chat** (`e309ebb`, `d6aaf86`, `0fe8343`, `c15174d`, `d85dc6d`), taken over: going on past 200 steps, how far the engine is in reading a long conversation, no full read after another folder or a new day, and a summary asked after the conversation the engine already holds.
+
+**Sharing and the owner's phone** (`8c679e8`, `0367669`, `1e90390`, `b52c82c`, `3383519`), adapted; the chat page itself (`web/index.html`) is the Mac's with changes:
+
+- The server speaks HTTP itself on a socket, so it needs no administrator, no URL ACL and no ASP.NET runtime (29 MB). The app adds no firewall rule: Windows asks the owner once.
+- A colleague's browser is a private window of its own; in the owner's he would be logged in where the owner is. A picture from elsewhere in an answer is a link on the page: loading it could carry something out in its address. **Worth a look on the Mac.**
+- A colleague's empty conversation never becomes the owner's new one, so the owner's folder does not go to him, and a folder that is no longer shared closes for the conversations that had it.
+- A colleague's conversation writes no lessons in `WINAIMAGIC.md` and does not make that file: it would do so without anyone's yes, and the owner's own conversations in that folder follow it. Seen with a real model on the release build. **Worth a look on the Mac**, where `learn` runs for the chat page too.
+- What a phone writes to the Studio's director or an agent goes to it as that role.
+- As on the Mac, an approved command of a colleague runs as the owner's user. Here it can still read what the owner can read (see the fence below); the help says to give the code only to people you trust.
+- Run against 127.0.0.1 only, with the page in a real WebView2. Not run: the real network and the firewall's question, a phone, Tailscale, VS Code, a real model.
+
+**The fence around commands** (`4407488`, `8856844`, `82c731e`), redesigned, because Windows has no sandbox-exec and the app has no administrator rights:
+
+- A command runs as the user, one step below the normal integrity level (0x1800, between low and medium). Windows then refuses it every change to a file, registry key or program of the normal level, also through a script or a program it starts. The work folder gets a label of that level, and so do a temp folder and build caches of the app's own.
+- **The labels are a change to the user's folder.** They change nothing for the user's own programs. They go when the fence is switched off, or when the folder was not used for a month. Uninstalling the app leaves them. A folder on a network drive, a whole drive or user profile, a folder with the app's own data, or one with more than 200,000 files is not marked: commands run there without the fence, and the result and the settings say so.
+- **What it does not do, and the Mac's does:** it does not close reading or the internet. The words of a command (and of system_read) are checked for places with keys, passwords, browser profiles and mail; a script can get around that. So the Mac's switch for the internet is not here, and remembering something always counts a command as one that may have read the web.
+- `.git/hooks` and `.git/config` are closed to commands, and what a new repository brings is switched off beside it as `….winaimagic-off`. write_file and edit_file do not write in `.git`.
+- **On by default**, because of what was run behind it on this PC: PowerShell, git (also a clone over https), Python with pip and venv, node, npm and vite, dotnet, CMake with MSVC, tar, robocopy, a local web server, pygame and tkinter windows all work. winget, ping, apps from the Store started by a command, Git Bash while another window of it is open, and a headless Edge or Chrome without `--no-sandbox` do not. A document, a folder or a web address opens through the app. A restricted token with an entry in the folder's rights, the first plan, broke pip, venv, node's child processes and git over https.
+- Measured here, per one-line command (median of 5, other work running): 0.46 s without, 0.65 s with the fence, 0.69 s with the fence and snapshots in a folder of 5,000 files. The first snapshot of a folder takes about 1 s per 1,000 files, once.
+- Still open: a drive with FAT32 or exFAT has no labels and stays writable; files in the project that the user's own git settings point to (husky, `core.hooksPath`) are not protected; a hook in a repository that the command makes is looked at after the command, not during it. Not run: git push with a stored login, the app as administrator, go, cargo, gradle, uv, yarn, bun and deno.
+
+**Files that can be put back** (`f899fd8`), adapted: a store of the app's own with each content once, compressed, under its SHA-256, so git is not needed. A file above 50 MB is not kept; a folder with more than 20,000 files or 1 GB gets a snapshot only of what the model writes itself. Putting back never follows a link out of the folder, and never removes something that is not in the snapshot made just before.
+
+**Programs left running** (`cbb8098`), adapted with a Job Object per command. What a Studio agent leaves stops with its task, its next program or the app. In a chat a program without a window (a server) stops the same way; one with a window stays the user's until the model starts that same program again.
+
+**Search, memory, colours, settings, logs** (`285acfd`, `cd0250c`, `9b8b18b`, `c1ac7dc`, `edaa8c2`, `e109554`), taken over, with:
+
+- Microsoft.Data.Sqlite for the index; a damaged index is thrown away and made again. A memory's file name is never a device name of Windows (con, nul).
+- What slows the model down (`e109554`) is measured here with Windows' own counters: another program that pushes the model out of the VRAM (named), RAM that runs out, the battery, a charger that cannot keep up, energy saving, a power plan that holds the processor back, and a processor that runs below its speed. The temperature of the card is not read. The watching was tested on described PCs; only a PC without a battery and without a card of its own was there to run it on.
+- The Logboek page was here already; it now also has the app's own log, the run before, and all logs in one zip.
+
+**Not taken over:**
+
+- **Supertonic 3** (`36caba2`, `34327db`, `93ddebf`): the Mac's commit says to wait until the owner has heard it there. On Windows it would mean the ONNX files, ONNX Runtime as a new part of the setup (or a download) and the same licence window.
+- "Experts rechtstreeks van de SSD lezen" (`c5610ba`, `71f9385`): macOS only (F_NOCACHE). Splash (`044c1de`, `2c4b3e3`): Apple silicon only. Research notes and releases.
+
+Built as WinAIMagic 1.14.51 (2026-12-22), the Mac's number, with 1.14.20's NVIDIA pack again byte for byte (sha256 `07fee7e6…`): no engine changed, so an update from 1.14.20 or later keeps the engines it has.
 
 ### Here first (after 1.14.22): why a model did not start, and the Logboek page
 

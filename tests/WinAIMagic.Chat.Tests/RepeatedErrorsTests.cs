@@ -193,4 +193,25 @@ public class RepeatedErrorsChatTests : ChatTest
         Assert.Contains("intro.asm in full 3 times", results[2]);
         Assert.Equal("* = $0801\nc", File.ReadAllText(Path.Combine(work, "intro.asm")).Replace("\r\n", "\n"));   // the write itself still happens
     }
+
+    /// <summary>The memory in a whole conversation: a sentence goes in a file, but not in a turn that read the web, and after such a
+    /// turn the user is asked first.</summary>
+    [Fact]
+    public async Task Remembering()
+    {
+        (Settings.Shared.Memory, Settings.Shared.WebSearch) = (true, true);
+        Func<HttpResponseMessage> remember = () => Call(Memory.ToolName, new JsonObject { ["text"] = "De gebruiker programmeert graag in assembler." }, "r");
+        await Ask("WEBLEES ONTHOUD", new FakeEngine(() => Call("web_search", new JsonObject { ["query"] = "assembler" }, "w"), remember, () => Say("Dat kan nu niet.")));
+        Assert.Empty(Memory.All());   // this turn read the web
+        Assert.True(C.Messages.SelectMany(m => m.Activities).Last().Denied);
+
+        var chat = new ChatClient(new FakeEngine(remember, () => Say("Onthouden.")).Client);
+        Approval? asked = null;
+        chat.ApprovalAsked += a => { asked = a; Assert.Empty(Memory.All()); chat.Answer(a, true); };
+        chat.Send("ONTHOUD", [], C.Id, store, Base);
+        await chat.Completion;
+        Assert.Contains("assembler", asked?.Detail);   // asked first: an earlier turn read the web
+        Assert.Equal(["De gebruiker programmeert graag in assembler."], Memory.All().Select(i => i.Text));
+        Assert.DoesNotContain("assembler", C.Notes!["memory"]);   // this conversation keeps its start
+    }
 }

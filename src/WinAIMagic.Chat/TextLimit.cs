@@ -37,7 +37,17 @@ public static class LongText
         int start = (text.Length - keep + step - 1) / step * step;
         var tail = TextLimit.Suffix(text, text.Length - start);
         if (tail.IndexOf('\n') is var first and >= 0) tail = tail[(first + 1)..];
-        return (head, text.Length - head.Length - tail.Length, tail);
+        return (head, text.Length - head.Length - tail.Length, OpenFence(text.AsSpan(0, text.Length - tail.Length)) + tail);
+    }
+
+    /// <summary>The line that opened the code block this text ends in, with its line end; "" outside one. The end of a long listing is
+    /// code too, in its own language.</summary>
+    private static string OpenFence(ReadOnlySpan<char> text)
+    {
+        var open = "";
+        foreach (var line in text.EnumerateLines())
+            if (line.TrimStart().StartsWith("```")) open = open.Length > 0 ? "" : line.ToString() + "\n";
+        return open;
     }
 
     /// <summary>A very long thinking text shows its end.</summary>

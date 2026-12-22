@@ -34,6 +34,9 @@ public sealed class LogPage : IPage
     private readonly StackPanel rows = Ui.V(1);
     private readonly TextBlock nothing = Ui.Caption("", size: 13);
     private readonly ScrollViewer scroller;
+    /// <summary>The log of the run before this one, where the engine kept it: a failure is still there after a new start.</summary>
+    private readonly CheckBox runBefore = new() { Content = L("Vorige keer"), MinWidth = 0 };
+    private readonly TextBlock saved = Ui.Caption("", size: 13);
     private readonly CheckBox onlyProblems = new() { Content = L("Alleen fouten en waarschuwingen"), MinWidth = 0 };
     private readonly List<string> lines = [];
     private readonly Dictionary<string, (long Length, DateTime Written, int Errors)> seen = [];
@@ -48,11 +51,15 @@ public sealed class LogPage : IPage
         problemCard = Ui.Card(Ui.V(12, problemHead, problems));
 
         var refresh = Ui.Btn(L("Vernieuwen"), () => Open(sourceId), Glyph.Refresh);
+        var save = Ui.Btn(L("Bewaar alle logs…"), SaveAll, Glyph.Zip);
         var folder = Ui.Btn(L("Open map"), () => Shell("explorer.exe", $"\"{Paths.AppData}\""), Glyph.Folder);
         onlyProblems.Checked += (_, _) => Render();
         onlyProblems.Unchecked += (_, _) => Render();
+        runBefore.Click += (_, _) => Open(sourceId);
+        runBefore.Tip(L("Het logbestand van de vorige keer dat dit onderdeel draaide"));
+        saved.Show(false);
         var copy = Ui.IconBtn(Glyph.Copy, () => Ui.Copy(string.Join(Environment.NewLine, Visible())), L("Kopieer de regels"));
-        var openFile = Ui.IconBtn(Glyph.Document, () => { if (Current() is { } s && File.Exists(s.File)) Shell(s.File, null); }, L("Open het bestand"));
+        var openFile = Ui.IconBtn(Glyph.Document, () => { if (Current() is { } s && File.Exists(Shown(s))) Shell(Shown(s), null); }, L("Open het bestand"));
 
         scroller = new ScrollViewer
         {
@@ -63,14 +70,14 @@ public sealed class LogPage : IPage
         scroller.ViewChanged += (_, e) => { if (!e.IsIntermediate) atEnd = scroller.VerticalOffset >= scroller.ScrollableHeight - 24; };
         var box = Ui.Rounded(Theme.Solid(Colors.Black, 0.32), 10, scroller);
 
-        var head = Ui.Row("*,auto,auto,auto", 8, Ui.V(2, counts, path), onlyProblems, copy, openFile);
+        var head = Ui.Row("*,auto,auto,auto,auto", 8, Ui.V(2, counts, path), runBefore, onlyProblems, copy, openFile);
         var logCard = Ui.Card(Ui.V(12, new ScrollViewer
         {
             Content = tabs, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalScrollMode = ScrollMode.Auto, VerticalScrollMode = ScrollMode.Disabled, Padding = new Thickness(0, 0, 0, 4),
         }, head, box), L("Logbestanden"), Glyph.Document, Theme.Accent);
 
-        View = Ui.Page(Ui.PageHead(Ui.PageIcon(Glyph.Log), L("Logboek"), summary, refresh, folder), problemCard, logCard);
+        View = Ui.Page(Ui.PageHead(Ui.PageIcon(Glyph.Log), L("Logboek"), Ui.V(4, summary, saved), refresh, folder, save), problemCard, logCard);
         app.Watch(View, Update);
         app.WatchSamples(View, Follow);
         View.Loaded += (_, _) => { if (follower == null) Open(sourceId); };
@@ -80,12 +87,34 @@ public sealed class LogPage : IPage
     [
         new("engine", L("Model"), Glyph.Models, Paths.EngineLog),
         new("fast", L("Snel model"), Glyph.Fast, Paths.EngineFastLog),
+        new("studio", L("Tweede model (Studio)"), Glyph.Team, Paths.EngineStudioLog),
         new("image", L("Beeld"), Glyph.Image, Paths.ImageLog),
         new("speech", L("Spraak"), Glyph.Mic, Paths.SpeechLog),
-        new("app", L("App"), Glyph.Gears, Paths.CrashLog),
+        new("app", L("App"), Glyph.Gears, Paths.AppLog),
+        // the whole text of what went wrong inside the app, for whoever has to repair it
+        new("crash", L("App, details"), Glyph.Bullets, Paths.CrashLog),
     ];
 
     private Source? Current() => Sources().FirstOrDefault(s => s.Id == sourceId);
+
+    private static string Before(Source s) => System.IO.Path.ChangeExtension(s.File, ".previous.log");
+    private string Shown(Source s) => runBefore.IsChecked == true && File.Exists(Before(s)) ? Before(s) : s.File;
+
+    private static LogKind Kind(string source, string line) => source == "app" ? LogLine.KindOfApp(line) : LogLine.Kind(line);
+    private LogKind Kind(string line) => Kind(sourceId, line);
+
+    /// <summary>All logs in one zip where the user wants it, with the app's version and Windows', to send along with a problem.</summary>
+    internal void SaveAll()
+    {
+        if (NativePickers.Save(WinRT.Interop.WindowNative.GetWindowHandle(app.Window), $"WinAIMagic-logs-{DateTime.Now:yyyy-MM-dd}.zip", ".zip") is not { } zip) return;
+        var texts = app.Connectors.Servers.Select(c => ($"connector-{c.Name}.log", app.Connectors.LogOf(c.Name))).Where(t => t.Item2.Length > 0)
+            .Prepend(("about.txt", AppState.About));
+        var problem = AppLog.SaveAll(zip, texts);
+        saved.Text = problem == null ? L("Bewaard") + ": " + zip : L("Bewaren mislukt") + ": " + problem;
+        saved.Foreground = problem == null ? Theme.Secondary : Theme.Solid(Theme.Pink);
+        saved.Show(true);
+        if (problem == null) DocUi.Reveal(zip);
+    }
 
     /// <summary>A file in its own program, or the folder in Explorer: what the user clicked, nothing else.</summary>
     private static void Shell(string file, string? args)
@@ -188,7 +217,7 @@ public sealed class LogPage : IPage
         var info = new FileInfo(s.File);
         if (!info.Exists) { seen.Remove(s.File); return; }
         if (seen.TryGetValue(s.File, out var was) && was.Length == info.Length && was.Written == info.LastWriteTimeUtc) return;
-        int errors = new LogFollower(s.File).Poll().Lines.Count(l => LogLine.Kind(l) == LogKind.Error);
+        int errors = new LogFollower(s.File).Poll().Lines.Count(l => Kind(s.Id, l) == LogKind.Error);
         seen[s.File] = (info.Length, info.LastWriteTimeUtc, errors);
     }
 
@@ -211,13 +240,14 @@ public sealed class LogPage : IPage
     }
 
     /// <summary>A log from its end again: another tab, Vernieuwen, or the engine starting anew.</summary>
-    private void Open(string id)
+    internal void Open(string id)
     {
         sourceId = id;
         var s = Current() ?? Sources()[0];
-        follower = new LogFollower(s.File);
+        runBefore.Show(File.Exists(Before(s)));
+        follower = new LogFollower(Shown(s));
         lines.Clear();
-        path.SetIfChanged(s.File);
+        path.SetIfChanged(Shown(s));
         atEnd = true;
         tabKey = "";
         UpdateTabs();
@@ -244,7 +274,7 @@ public sealed class LogPage : IPage
     }
 
     private IEnumerable<string> Visible() => (onlyProblems.IsChecked == true
-        ? lines.Where(l => LogLine.Kind(l) is LogKind.Error or LogKind.Warning) : lines).TakeLast(MaxRows);
+        ? lines.Where(l => Kind(l) is LogKind.Error or LogKind.Warning) : lines).TakeLast(MaxRows);
 
     private void Render()
     {
@@ -257,7 +287,7 @@ public sealed class LogPage : IPage
     private void Append(List<string> added)
     {
         foreach (var l in added)
-            if (onlyProblems.IsChecked != true || LogLine.Kind(l) is LogKind.Error or LogKind.Warning) rows.Children.Add(Row(l));
+            if (onlyProblems.IsChecked != true || Kind(l) is LogKind.Error or LogKind.Warning) rows.Children.Add(Row(l));
         while (rows.Children.Count > MaxRows) rows.Children.RemoveAt(0);
         ShowCounts();
         if (atEnd) ScrollToEnd();
@@ -272,7 +302,7 @@ public sealed class LogPage : IPage
 
     private void ShowCounts()
     {
-        int errors = lines.Count(l => LogLine.Kind(l) == LogKind.Error), warnings = lines.Count(l => LogLine.Kind(l) == LogKind.Warning);
+        int errors = lines.Count(l => Kind(l) == LogKind.Error), warnings = lines.Count(l => Kind(l) == LogKind.Warning);
         var culture = AppLanguages.Current.Culture();
         counts.Children.Clear();
         counts.Children.Add(Ui.Badge(L($"Fouten: {errors.ToString(culture)}"), Glyph.Error, errors > 0 ? Theme.Pink : null));
@@ -287,9 +317,9 @@ public sealed class LogPage : IPage
     }
 
     /// <summary>A line: an icon per kind, errors on a red band, the rest dimmer the less it matters.</summary>
-    private static FrameworkElement Row(string line)
+    private FrameworkElement Row(string line)
     {
-        var kind = LogLine.Kind(line);
+        var kind = Kind(line);
         (string? icon, Color color) = kind switch
         {
             LogKind.Error => (Glyph.Error, Theme.Pink),

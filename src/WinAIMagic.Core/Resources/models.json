@@ -101,6 +101,50 @@
       }
     },
     {
+      "id": "deepseek-v4.1-flash-1214-compact",
+      "name": "DeepSeek-V4.1-Flash-1214 Compact",
+      "family": "deepseek",
+      "summary": "748B MoE · december 2026, sterker in programmeren en zelfstandig werken · experts 1,7 bit, 122 GB in het geheugen",
+      "vision": "deepseek-v4.1-1214",
+      "files": [
+        {
+          "local": "deepseek-v4.1-flash-1214-compact-00001-of-00005.gguf",
+          "size": 5782365,
+          "sha256": "db57d7c49eae10aeb69c8b15ebfe103716b22e8bebe247de19456f3396f8c6e8",
+          "url": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF/resolve/d84dcdef7b153330554f89c54070152486b12b8f/UD-IQ1_S/DeepSeek-V4.1-Flash-1214-UD-IQ1_S-00001-of-00005.gguf"
+        },
+        {
+          "local": "deepseek-v4.1-flash-1214-compact-00002-of-00005.gguf",
+          "size": 49120285760,
+          "sha256": "ca57e3c3ff9bb4181b349c55e8da6ccba8ee25fa8ae5366801a3c35d227a95c5",
+          "url": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF/resolve/d84dcdef7b153330554f89c54070152486b12b8f/UD-IQ1_S/DeepSeek-V4.1-Flash-1214-UD-IQ1_S-00002-of-00005.gguf"
+        },
+        {
+          "local": "deepseek-v4.1-flash-1214-compact-00003-of-00005.gguf",
+          "size": 48899707968,
+          "sha256": "dc2afbeda2a6ffc1fa8a214efd8517c7f0a709885e1ae9cd8357dc29183231ce",
+          "url": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF/resolve/d84dcdef7b153330554f89c54070152486b12b8f/UD-IQ1_S/DeepSeek-V4.1-Flash-1214-UD-IQ1_S-00003-of-00005.gguf"
+        },
+        {
+          "local": "deepseek-v4.1-flash-1214-compact-00004-of-00005.gguf",
+          "size": 24358546240,
+          "sha256": "389ee98fcaa99d103585c9bd869b8fbf9469b968697466a9b74333a79948481c",
+          "url": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF/resolve/d84dcdef7b153330554f89c54070152486b12b8f/UD-IQ1_S/DeepSeek-V4.1-Flash-1214-UD-IQ1_S-00004-of-00005.gguf"
+        },
+        {
+          "local": "deepseek-v4.1-flash-1214-compact-00005-of-00005.gguf",
+          "size": 110595290592,
+          "sha256": "64315411878314acf0910127e2c8693ad854d37517953218bf9570ac8bff5371",
+          "url": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF/resolve/d84dcdef7b153330554f89c54070152486b12b8f/UD-IQ1_S/DeepSeek-V4.1-Flash-1214-UD-IQ1_S-00005-of-00005.gguf"
+        }
+      ],
+      "mtp": "none",
+      "memory": 122378469824,
+      "dense": 7150453184,
+      "engine": "llama",
+      "recommend": false
+    },
+    {
       "id": "minimax-m3.1-flash-compact",
       "name": "MiniMax-M3.1-Flash Compact",
       "family": "minimax",
@@ -405,6 +449,68 @@
       "recommend": false
     },
     {
+      "id": "qwen4-35b-a3b-iq4xs",
+      "name": "Qwen4-35B-A3B IQ4_XS",
+      "family": "qwen",
+      "summary": "35B MoE · 3B actief · 4 bit, kleiner · 21 GB in het geheugen · voor een pc met 32 GB · kijkt ook naar afbeeldingen",
+      "vision": "qwen4",
+      "files": [
+        {
+          "local": "qwen4-35b-a3b-iq4xs-00001-of-00002.gguf",
+          "size": 20516282464,
+          "sha256": "9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832",
+          "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"
+        },
+        {
+          "local": "qwen4-35b-a3b-iq4xs-00002-of-00002.gguf",
+          "size": 11520258240,
+          "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
+          "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf"
+        }
+      ],
+      "mtp": "builtin",
+      "memory": 20505275904,
+      "dense": 2503323136,
+      "engine": "llama",
+      "recommend": false
+    },
+    {
+      "id": "qwen3-coder-next-q4",
+      "name": "Qwen3-Coder-Next Q4",
+      "family": "qwen",
+      "summary": "80B MoE · 3B actief · 4 bit · 48 GB in het geheugen · gemaakt voor programmeren met tools, denkt niet",
+      "files": [
+        {
+          "local": "qwen3-coder-next-q4-00001-of-00004.gguf",
+          "size": 15524827040,
+          "sha256": "6bcfc9f9c37901eeb92172e2ab871224dab36a453d263bcb2547f737409534da",
+          "url": "https://huggingface.co/Qwen/Qwen3-Coder-Next-GGUF/resolve/b82fb7382639d97b38fa7672e526c760c2fb358e/Qwen3-Coder-Next-Q4_K_M/Qwen3-Coder-Next-Q4_K_M-00001-of-00004.gguf"
+        },
+        {
+          "local": "qwen3-coder-next-q4-00002-of-00004.gguf",
+          "size": 14872168352,
+          "sha256": "817def0691ee9d08bf3dc4444be7aed29c9e52091e8fa9d97901ce7e7f6f01d3",
+          "url": "https://huggingface.co/Qwen/Qwen3-Coder-Next-GGUF/resolve/b82fb7382639d97b38fa7672e526c760c2fb358e/Qwen3-Coder-Next-Q4_K_M/Qwen3-Coder-Next-Q4_K_M-00002-of-00004.gguf"
+        },
+        {
+          "local": "qwen3-coder-next-q4-00003-of-00004.gguf",
+          "size": 14503294496,
+          "sha256": "23aa634d47dca9b4ca3ea249384e6f01951b24c83cdc076f37f6f43d6c99883f",
+          "url": "https://huggingface.co/Qwen/Qwen3-Coder-Next-GGUF/resolve/b82fb7382639d97b38fa7672e526c760c2fb358e/Qwen3-Coder-Next-Q4_K_M/Qwen3-Coder-Next-Q4_K_M-00003-of-00004.gguf"
+        },
+        {
+          "local": "qwen3-coder-next-q4-00004-of-00004.gguf",
+          "size": 3510702144,
+          "sha256": "249c768cc5f130dc731567d6edcbdacc48e14dec9e02c5dbe2b2185d2c5bdb2b",
+          "url": "https://huggingface.co/Qwen/Qwen3-Coder-Next-GGUF/resolve/b82fb7382639d97b38fa7672e526c760c2fb358e/Qwen3-Coder-Next-Q4_K_M/Qwen3-Coder-Next-Q4_K_M-00004-of-00004.gguf"
+        }
+      ],
+      "memory": 48405005312,
+      "dense": 1596572672,
+      "engine": "llama",
+      "recommend": false
+    },
+    {
       "id": "qwen3.6-35b-a3b-q4",
       "name": "Qwen3.6-35B-A3B Q4",
       "family": "qwen",
@@ -580,20 +686,26 @@
         {
           "local": "config.json",
           "size": 5369,
-          "sha256": "9e3f335dbc8a84ebf3d15ab895e70d4b5e4a01f833f2c03956972953d562d158",
-          "url": "https://huggingface.co/Mia-AiLab/MiniMax-M3.1-Flash-EXL3-EAQ-v1-3.5-bpw/resolve/fe796c40546d8b28340c5ed85b892e181ee21dec/config.json"
+          "sha256": [
+            "7c3b6f9ff2f9b1daad27a31a6826e3822b8d72c8707b7a5abb558172af3571af",
+            "9e3f335dbc8a84ebf3d15ab895e70d4b5e4a01f833f2c03956972953d562d158"
+          ],
+          "url": "https://huggingface.co/hyukudan/MiniMax-M3.1-Flash-EXL3-EAQ-v1-3.06-bpw-mirror/resolve/80c8cba34d5a23ad541867721fc5131e1b5d882a/config.json"
         },
         {
           "local": "preprocessor_config.json",
           "size": 772,
           "sha256": "36785da1dc7a00324048bd7c537c24247fca97c626884818257fd0b92287de31",
-          "url": "https://huggingface.co/Mia-AiLab/MiniMax-M3.1-Flash-EXL3-EAQ-v1-3.5-bpw/resolve/fe796c40546d8b28340c5ed85b892e181ee21dec/preprocessor_config.json"
+          "url": "https://huggingface.co/hyukudan/MiniMax-M3.1-Flash-EXL3-EAQ-v1-3.06-bpw-mirror/resolve/80c8cba34d5a23ad541867721fc5131e1b5d882a/preprocessor_config.json"
         },
         {
           "local": "model-vision-00001-of-00001.safetensors",
           "size": 1734216664,
-          "sha256": "1872050f5b0439bfb42303bd22f8522f1788219444b0b6cb32e755f096aa2d3a",
-          "url": "https://huggingface.co/Mia-AiLab/MiniMax-M3.1-Flash-EXL3-EAQ-v1-3.5-bpw/resolve/fe796c40546d8b28340c5ed85b892e181ee21dec/model-vision-00001-of-00001.safetensors"
+          "sha256": [
+            "e9439e2c524d3cb6e6b9f8ef85fca731bbf8b126954ef847771afbbf55fbd113",
+            "1872050f5b0439bfb42303bd22f8522f1788219444b0b6cb32e755f096aa2d3a"
+          ],
+          "url": "https://huggingface.co/hyukudan/MiniMax-M3.1-Flash-EXL3-EAQ-v1-3.06-bpw-mirror/resolve/80c8cba34d5a23ad541867721fc5131e1b5d882a/model-vision-00001-of-00001.safetensors"
         }
       ]
     }
@@ -605,6 +717,13 @@
       "size": 971004064,
       "sha256": "dad8ad13f1d9a25757e121592d7b4f8ca83620d1172048004998b7c0b964b18e",
       "url": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF/resolve/2688c0c3c2c3b052ec4f6d10a8417b0ef7ee4eba/mmproj-F16.gguf"
+    },
+    {
+      "id": "deepseek-v4.1-1214",
+      "local": "deepseek-v4.1-1214-vision.gguf",
+      "size": 971004064,
+      "sha256": "d3db8c80ef06a912622e9560d4a72e68f226a4c08e0c4779d475fbb001d7b24e",
+      "url": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF/resolve/d84dcdef7b153330554f89c54070152486b12b8f/mmproj-F16.gguf"
     },
     {
       "id": "glm-5.3",
