@@ -1,4 +1,4 @@
-# Parity with MacAIMagic 1.14.54 (WinAIMagic 1.14.56)
+# Parity with MacAIMagic 1.14.54 (WinAIMagic 1.14.57)
 
 How this version relates to MacAIMagic at commit `ca0b606`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
 
@@ -85,7 +85,7 @@ Only the security parts of that commit, on the owner's request (2026-12-23). The
 
 **Only here:** a program on `/v1` cannot name an image, video or sound by its address. The engine would fetch it from this PC, and the second engine does not check where to. It has to be in the request (`data:`), also when it is on the internet.
 
-**Not closed:** a command in a shared folder. It runs as the owner's user after the colleague's own approval, and Windows has no fence for the network without an administrator. The help says so, and how to turn it off.
+**Commands in a shared folder** were still open in 1.14.56: one runs as the owner's user after the colleague's own approval, and Windows has no fence for the network without an administrator. Since 1.14.57 (the owner's choice) a conversation from the shared chat page has no run_command, whatever the rights and whoever goes on in it; the model hears in its prompt that it cannot run anything. Reading and writing files in the shared folder stay, except in a `.git` folder, where a hook would be a command after all. **Worth a look on the Mac.**
 
 **Run here:** the tests with a real WebView2, and a server on 127.0.0.1 that plays both the internet and the own network: a redirect, a frame, a picture, a script's request and a socket got nowhere. With the check taken out those tests fail. Not run: a colleague on another PC, a PC behind a company's proxy, real Telegram, a real connector.
 
@@ -154,7 +154,7 @@ Released as WinAIMagic 1.14.54 (2026-12-23) with a new NVIDIA pack (sha256 `cac6
 - A colleague's empty conversation never becomes the owner's new one, so the owner's folder does not go to him, and a folder that is no longer shared closes for the conversations that had it.
 - A colleague's conversation writes no lessons in `WINAIMAGIC.md` and does not make that file: it would do so without anyone's yes, and the owner's own conversations in that folder follow it. Seen with a real model on the release build. **Worth a look on the Mac**, where `learn` runs for the chat page too.
 - What a phone writes to the Studio's director or an agent goes to it as that role.
-- As on the Mac, an approved command of a colleague runs as the owner's user. Here it can still read what the owner can read (see the fence below); the help says to give the code only to people you trust.
+- As on the Mac, an approved command of a colleague ran as the owner's user. Since 1.14.57 the shared chat has no commands here (see above).
 - Run against 127.0.0.1 only, with the page in a real WebView2. Not run: the real network and the firewall's question, a phone, Tailscale, VS Code, a real model.
 
 **The fence around commands** (`4407488`, `8856844`, `82c731e`), redesigned, because Windows has no sandbox-exec and the app has no administrator rights:

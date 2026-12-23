@@ -275,8 +275,8 @@ public sealed class SharePane
 
         var folders = new List<UIElement>
         {
-            Note(L("Een gesprek op de chatpagina kan in een van deze mappen werken (of in een map erin): bestanden lezen, schrijven en commando's uitvoeren. Elke wijziging en elk commando keurt de collega eerst goed in de browser, per keer of voor dat hele gesprek, ook als jij ze voor jezelf hebt toegestaan.")),
-            Note(L("Commando's draaien als jouw gebruiker op deze pc. Geef de code daarom alleen aan mensen die je vertrouwt, en deel alleen de mappen die nodig zijn. De mail, apps, systeeminstellingen, taken en connectors blijven van jou."), Theme.Solid(Theme.Amber)),
+            Note(L("Een gesprek op de chatpagina kan in een van deze mappen werken (of in een map erin): bestanden lezen en schrijven. Elke wijziging keurt de collega eerst goed in de browser, per keer of voor dat hele gesprek, ook als jij schrijven voor jezelf hebt toegestaan. Commando's uitvoeren kan daar niet.")),
+            Note(L("Wie de code heeft, kan alles in deze mappen lezen en wijzigen. Geef de code daarom alleen aan mensen die je vertrouwt, deel alleen de mappen die nodig zijn, en kijk een script of programma uit zo'n map na voordat je het start. De mail, apps, systeeminstellingen, taken en connectors blijven van jou."), Theme.Solid(Theme.Amber)),
         };
         var list = S.ShareFolders.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
         foreach (var f in list)

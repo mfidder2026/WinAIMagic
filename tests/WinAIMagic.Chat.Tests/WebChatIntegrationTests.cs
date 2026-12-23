@@ -136,24 +136,82 @@ public class WebChatIntegrationTests : ShareTest
         Assert.Equal(200, ChatClient.Rounds(longWork: true, noLimit: true, web: true));   // a colleague keeps the pause
     }
 
+    /// <summary>A command would run as the owner's user and reach the owner's network. So the shared chat has none: not offered, not in
+    /// the prompt, and refused without a question when the model calls it anyway, also when the owner goes on in that conversation in
+    /// the app. Reading and writing in the folder work on. The owner's own conversations keep their commands.</summary>
+    [Fact]
+    public async Task TheSharedChatRunsNoCommands()
+    {
+        var folder = NewFolder("gedeeld");
+        File.WriteAllText(Path.Combine(folder, "a.txt"), "een regel");
+        var s = Settings.Shared;
+        (s.RightRead, s.RightWrite, s.RightRun, s.SandboxCommands) = ("allow", "allow", "allow", false);
+        (s.ShareEnabled, s.ShareFolders) = (true, folder);
+        await Apply();
+        var ran = Path.Combine(folder, "gedraaid.txt");
+        var command = new JsonObject { ["command"] = "Set-Content gedraaid.txt ja" };
+        Engine.Then(_ => FakeEngine.Call("run_command", (JsonObject)command.DeepClone()));
+        Engine.Then(_ => FakeEngine.Call("read_file", new JsonObject { ["path"] = "a.txt" }));
+        Engine.Then(_ => FakeEngine.Call("write_file", new JsonObject { ["path"] = ".git/hooks/pre-commit", ["content"] = "echo hoi" }));
+        Engine.Then(_ => FakeEngine.Call("write_file", new JsonObject { ["path"] = "b.txt", ["content"] = "b" }));
+        Engine.Then(_ => FakeEngine.Say("KLAAR"));
+        var id = (await Call("POST", "/api/chats", new JsonObject { ["folder"] = folder })).Json["id"]!.GetValue<string>();
+        var chat = Guid.Parse(id);
+        await Call("POST", $"/api/chats/{id}/send", new JsonObject { ["text"] = "doe het" });
+        while (true)
+        {
+            // the only cards are for writing
+            var state = await Poll(id, x => x["approval"] != null || !x["busy"]!.GetValue<bool>());
+            if (state["approval"] is not { } card) break;
+            var shown = card["title"]!.GetValue<string>() + card["detail"]!.GetValue<string>();
+            Assert.DoesNotContain("gedraaid", shown);
+            await Call("POST", $"/api/chats/{id}/approve", new JsonObject { ["approval"] = card["id"]!.GetValue<string>(), ["allow"] = true, ["always"] = true });
+        }
+        await Until(() => Engine.Requests.Count == 5 && !Chat.IsBusy(chat));
+        var tools = ToolsOf(Engine.Requests[0]);
+        Assert.DoesNotContain("run_command", tools);
+        foreach (var name in new[] { "list_dir", "read_file", "write_file", "edit_file" }) Assert.Contains(name, tools);
+        Assert.DoesNotContain("run_command", Engine.Requests[0]["messages"]![0]!["content"]!.GetValue<string>());
+        var results = Store.Find(chat)!.Messages.Where(m => m.Role == ChatRole.Tool).Select(m => m.Text).ToList();
+        Assert.StartsWith("Commands are not available in a conversation from the shared chat page", results[0]);
+        Assert.Contains("een regel", results[1]);
+        Assert.StartsWith("Error", results[2]);   // a hook would be a command after all, also with the fence off
+        Assert.False(Directory.Exists(Path.Combine(folder, ".git")));
+        Assert.Equal("b", File.ReadAllText(Path.Combine(folder, "b.txt")));
+        Assert.False(File.Exists(ran));
+
+        // the owner goes on in it, in the app
+        Engine.Then(_ => FakeEngine.Call("run_command", (JsonObject)command.DeepClone()));
+        Engine.Then(_ => FakeEngine.Say("KLAAR"));
+        Chat.Send("ga door", [], chat, Store, Base);
+        await Until(() => Engine.Requests.Count == 7 && !Chat.IsBusy(chat));
+        Assert.StartsWith("Commands are not available", Store.Find(chat)!.Messages.Last(m => m.Role == ChatRole.Tool).Text);
+        Assert.False(File.Exists(ran));
+
+        // a conversation of the owner's own in that folder
+        WorkspaceTools.Current = folder;
+        try { Assert.Contains("run_command", ChatClient.CurrentTools().Select(t => t!["function"]!["name"]!.GetValue<string>())); }
+        finally { WorkspaceTools.Current = null; }
+    }
+
     /// <summary>"deny" of the owner stays a no; "always" of a colleague counts for that conversation only.</summary>
     [Fact]
     public async Task TheOwnersNoStaysANoAndAlwaysIsPerConversation()
     {
         var folder = NewFolder("gedeeld");
         var s = Settings.Shared;
-        (s.RightWrite, s.RightRun) = ("allow", "deny");
+        (s.RightRead, s.RightWrite) = ("deny", "allow");
         s.ShareEnabled = true;
         s.ShareFolders = folder;
         await Apply();
-        Engine.Then(_ => FakeEngine.Call("run_command", new JsonObject { ["command"] = "echo hoi" }));
+        Engine.Then(_ => FakeEngine.Call("list_dir", new JsonObject { ["path"] = "." }));
         Engine.Then(_ => FakeEngine.Call("write_file", new JsonObject { ["path"] = "a.txt", ["content"] = "a" }));
         Engine.Then(_ => FakeEngine.Call("write_file", new JsonObject { ["path"] = "b.txt", ["content"] = "b" }));
         Engine.Then(_ => FakeEngine.Say("KLAAR"));
         var id = (await Call("POST", "/api/chats", new JsonObject { ["folder"] = folder })).Json["id"]!.GetValue<string>();
         await Call("POST", $"/api/chats/{id}/send", new JsonObject { ["text"] = "doe het" });
         var state = await Poll(id, x => x["approval"] != null);
-        Assert.Contains("a.txt", state["approval"]!["title"]!.GetValue<string>() + state["approval"]!["detail"]!.GetValue<string>());   // the command was never asked: it is refused
+        Assert.Contains("a.txt", state["approval"]!["title"]!.GetValue<string>() + state["approval"]!["detail"]!.GetValue<string>());   // reading was never asked: it is refused
         await Call("POST", $"/api/chats/{id}/approve", new JsonObject { ["approval"] = state["approval"]!["id"]!.GetValue<string>(), ["allow"] = true, ["always"] = true });
         await Until(() => Engine.Requests.Count == 4 && !Chat.IsBusy(Guid.Parse(id)));
         Assert.True(File.Exists(Path.Combine(folder, "b.txt")));

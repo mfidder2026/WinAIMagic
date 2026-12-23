@@ -13,7 +13,7 @@ namespace WinAIMagic.Chat;
 public sealed class ToolError(string message) : Exception(message)
 {
     public static ToolError NoWorkspace() => new("No workspace folder is set. Ask the user to choose one (Werkmap in the chat).");
-    public static ToolError Outside(string p) => new($"{p} is outside the workspace; this tool only works inside it. Elsewhere on this PC, use run_command (Get-ChildItem, Get-Content).");
+    public static ToolError Outside(string p) => new($"{p} is outside the workspace; this tool only works inside it. " + (ChatClient.RunWeb ? "The rest of this PC is not available here." : "Elsewhere on this PC, use run_command (Get-ChildItem, Get-Content)."));
     public static ToolError NotFound(string p) => new($"{p} does not exist.");
     public static ToolError NotUnique(int n) => new($"old_text occurs {n} times; it must occur exactly once. Include more surrounding text.");
     public static ToolError TooBig(string p) => new($"{p} is larger than 2 MB; read it with offset/limit or tail.");
@@ -28,6 +28,9 @@ public sealed class ToolError(string message) : Exception(message)
 public static class WorkspaceTools
 {
     public static readonly IReadOnlySet<string> Names = new HashSet<string> { "list_dir", "read_file", "write_file", "edit_file", "run_command", ImageTool };
+    /// <summary>Only the files, no commands: what a conversation from the shared chat page gets.</summary>
+    public static readonly IReadOnlySet<string> FileNames = new HashSet<string>(Names.Where(n => RightFor(n) != WorkspaceRight.Run));
+    public static IEnumerable<JsonNode?> FileDefinitions => Definitions.Where(t => FileNames.Contains(t!["function"]!["name"]!.GetValue<string>()));
     /// <summary>Looks at a picture in the workspace (a screenshot of a game, an emulator, a chart): offered only while the engine runs
     /// with vision, since a model without it cannot see the image.</summary>
     public const string ImageTool = "view_image";
@@ -475,7 +478,7 @@ public static class WorkspaceTools
     private static string ResolveForWriting(string path)
     {
         var file = Resolve(path);
-        if (Settings.Shared.SandboxCommands && Relative(file).Split('\\').Any(p => p.Equals(".git", StringComparison.OrdinalIgnoreCase))) throw ToolError.GitSettings(path);
+        if ((Settings.Shared.SandboxCommands || ChatClient.RunWeb) && Relative(file).Split('\\').Any(p => p.Equals(".git", StringComparison.OrdinalIgnoreCase))) throw ToolError.GitSettings(path);
         return file;
     }
 

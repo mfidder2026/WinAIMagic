@@ -100,8 +100,8 @@ All measurements, also of images and of PCs with less memory: [docs/SPEED.md](do
 
 - **A small model makes mistakes.** Ling is quick and handy for texts and simple questions, but check facts. Larger models answer better and need more memory.
 - **What goes out:** web search when you turn it on, model downloads, and online services you connect yourself. There is no telemetry.
-- **Sharing is off** until you switch it on. It uses your own network without encryption, so use it on a network you trust. What a colleague asks in the shared chat cannot open web addresses on your PC or in your own network. Commands in a folder that you share can reach your network.
-- **Not tested by us:** the newest NVIDIA pack (from 1.14.54, also in 1.14.56) on an NVIDIA card, AMD graphics cards, and the real Mistral 5 and Glimmer models. Which PC can hold them is computed. Tell us how it goes in the [issues](https://github.com/mfidder2026/WinAIMagic/issues).
+- **Sharing is off** until you switch it on. It uses your own network without encryption, so use it on a network you trust. What a colleague asks in the shared chat cannot open web addresses on your PC or in your own network. From version 1.14.57 on, a colleague can read and write files in a folder that you share, but not run commands.
+- **Not tested by us:** the newest NVIDIA pack (unchanged since 1.14.54) on an NVIDIA card, AMD graphics cards, and the real Mistral 5 and Glimmer models. Which PC can hold them is computed. Tell us how it goes in the [issues](https://github.com/mfidder2026/WinAIMagic/issues).
 
 ## How large models fit
 

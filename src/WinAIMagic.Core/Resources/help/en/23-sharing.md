@@ -17,9 +17,11 @@ Requests take their turn with your own conversations. If the model is not loaded
 Under **Name and logo** you give the page a name and a logo of your own. They show on the login screen, in the page's sidebar and on the browser tab.
 
 ## Shared folders
-A colleague can work in a folder with the model when you share it under **Shared folders**. They choose such a folder, or a folder inside it. Every file the model writes and every command it runs is first approved by the colleague in the browser, also where you allowed it for yourself. A right you set to Deny stays a no.
+A colleague can work in a folder with the model when you share it under **Shared folders**. They choose such a folder, or a folder inside it. The model reads and writes files there. Every file it writes is first approved by the colleague in the browser, also where you allowed writing for yourself. A right you set to Deny stays a no.
 
-> A command runs as your user on this PC. So the code gives more than a conversation: only give it to people you trust. A command can also reach other devices in your network. If you do not want that, share no folders, or set **Run commands, scripts and apps** to Deny.
+**Commands cannot be run in the shared chat**, not with an approval either: a command runs as your user and can reach other devices in your network. That also holds when you go on yourself in a colleague's conversation. If something has to be run, start a new conversation of your own in that folder.
+
+> Whoever has the code can read and change everything in a shared folder. Only give it to people you trust. Check a script or program from such a folder before you start it, or before you let the model or the Studio work with it: what you start runs with your rights.
 
 Your mail, programs, system settings, tasks and connectors cannot be used from the chat page. When the browser for the model is on, a colleague gets a separate private window, without your logins. That window and the reading of web pages open addresses on the internet only: not this PC, your router or your NAS. Your system prompt and your general notes (WINAIMAGIC.md) do apply in every conversation, also a colleague's: do not put anything secret in them. A colleague's conversation adds nothing to them.
 

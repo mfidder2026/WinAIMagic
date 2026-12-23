@@ -17,9 +17,11 @@ Verzoeken wachten op hun beurt, net als je eigen gesprekken. Is het model niet g
 Onder **Naam en logo** geef je de pagina een eigen naam en een eigen logo. Die staan op het inlogscherm, in de zijbalk van de pagina en op het tabblad.
 
 ## Gedeelde mappen
-Een collega kan met het model in een map werken als jij die deelt bij **Gedeelde mappen**. Hij kiest zo'n map, of een map daarbinnen. Elk bestand dat het model schrijft en elk commando dat het uitvoert, keurt de collega eerst goed in de browser. Dat is ook zo als jij het voor jezelf hebt toegestaan. Staat een recht bij jou op Weigeren, dan blijft het nee.
+Een collega kan met het model in een map werken als jij die deelt bij **Gedeelde mappen**. Hij kiest zo'n map, of een map daarbinnen. Het model leest en schrijft daar bestanden. Elk bestand dat het schrijft, keurt de collega eerst goed in de browser, ook als jij schrijven voor jezelf hebt toegestaan. Staat een recht bij jou op Weigeren, dan blijft het nee.
 
-> Een commando draait als jouw gebruiker op deze pc. De code geeft dus meer dan alleen een gesprek: geef hem alleen aan mensen die je vertrouwt. Een commando kan ook bij andere apparaten in je netwerk. Wil je dat niet, deel dan geen mappen, of zet **Commando's, scripts en apps starten** op Weigeren.
+**Commando's uitvoeren kan in de gedeelde chat niet**, ook niet met goedkeuring: een commando draait als jouw gebruiker en kan bij andere apparaten in je netwerk. Dat geldt ook als jij zelf verdergaat in een gesprek van een collega. Moet er iets uitgevoerd worden, begin dan zelf een nieuw gesprek in die map.
+
+> Wie de code heeft, kan alles in een gedeelde map lezen en wijzigen. Geef hem alleen aan mensen die je vertrouwt. Kijk een script of programma uit zo'n map na voordat jij het start, of voordat je er het model of de Studio mee laat werken: wat jij start, draait met jouw rechten.
 
 Je mail, programma's, systeeminstellingen, taken en connectors zijn op de chatpagina niet te gebruiken. Staat de browser voor het model aan, dan krijgt een collega een apart privévenster, zonder jouw aanmeldingen. Dat venster en het lezen van webpagina's openen alleen adressen op internet: niet deze pc, je router of je NAS. Je systeemprompt en je algemene notities (WINAIMAGIC.md) gelden wel in elk gesprek, ook dat van een collega: zet er niets geheims in. Een gesprek van een collega schrijft er zelf niets bij.
 
