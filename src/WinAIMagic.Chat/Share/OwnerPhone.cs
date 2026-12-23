@@ -127,6 +127,7 @@ public sealed partial class ShareServer
             await c.ErrorAsync(401, L("Deze telefoon is niet (meer) gekoppeld."), "unpaired").ConfigureAwait(false);
             return;
         }
+        c.Admit();
         if (!await ReadBody(c).ConfigureAwait(false)) return;
         // when it was last used, kept at most once a minute
         var time = DateTimeOffset.UtcNow;
@@ -151,11 +152,11 @@ public sealed partial class ShareServer
     }
 
     /// <summary>The pairing code becomes the phone's key. A code can be guessed (12 characters), a key cannot: ten wrong codes close the
-    /// door for ten minutes.</summary>
+    /// door for ten minutes. Who asks is still a stranger, so the few bytes come at once.</summary>
     private async Task PairAsync(ShareConnection c)
     {
         if (Blocked(c.Client)) { await c.ErrorAsync(429, L("Te vaak een verkeerde code. Probeer het over 10 minuten opnieuw.")).ConfigureAwait(false); return; }
-        if (!await ReadBody(c, 4096).ConfigureAwait(false)) return;
+        if (!await ReadBody(c, 4096, ShareConnection.HeadTime).ConfigureAwait(false)) return;
         var body = c.Request.Json;
         var code = Text(body, "code");
         bool right;

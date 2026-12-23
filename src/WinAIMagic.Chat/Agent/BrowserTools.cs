@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -26,12 +27,12 @@ public interface IBrowserHost
 /// its own cookies, apart from Edge and Chrome; logging in is up to the user, in that window. Opening and reading run; a click
 /// on a button asks first, and one that sends, buys, posts or deletes asks every time. The model never types in a password or
 /// card field.</summary>
-public sealed class BrowserTools : IAgentToolSet
+public sealed class BrowserTools(bool guest = false) : IAgentToolSet
 {
     public static BrowserTools Shared { get; } = new();
     /// <summary>The browser of the shared chat page (Instellingen → Delen): a private window of its own. In the owner's window a colleague
-    /// would be logged in wherever the owner is.</summary>
-    public static BrowserTools ForColleagues { get; } = new();
+    /// would be logged in wherever the owner is. It opens no address on this PC or in its own network.</summary>
+    public static BrowserTools ForColleagues { get; } = new(guest: true);
 
     public IReadOnlySet<string> Names { get; } = new HashSet<string> { "browser_open", "browser_read", "browser_click", "browser_type", "browser_back" };
     public bool IsOn => (Settings.Shared.FeatureBrowser || ForTests) && Host != null;
@@ -101,7 +102,30 @@ public sealed class BrowserTools : IAgentToolSet
 
     private static readonly string[] FieldKinds = ["textarea", "select", "textbox", "searchbox", "combobox"];
 
-    public Task<AgentStep> Check(ToolCall call) => Task.FromResult(CheckNow(call));
+    /// <summary>What the guests' window may go to, as far as the address itself tells: web pages, not a file on this PC, another program,
+    /// or an address in the own network. Names are looked up by the GuestRelay.</summary>
+    public static bool GuestMayOpen(string address) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var u)
+        && (u.Scheme is "about" or "data" or "blob" || (u.Scheme is "http" or "https" && !OwnNetwork.IsOwnName(u.Host)));
+
+    // which reading of the page a question to the user was about: another conversation can open another page while they think
+    private readonly ConcurrentDictionary<string, (int Reading, string Url)> asked = new();
+    private int reading;
+    private string address = "";
+    private const string Changed = "The page changed while the user was asked, so nothing was done. Use browser_read and try again.";
+
+    public async Task<AgentStep> Check(ToolCall call)
+    {
+        var step = CheckNow(call);
+        if (step is AgentStep.Ask) asked[call.Id] = (reading, address);
+        if (!guest || step is AgentStep.Refuse) return step;
+        var a = WorkspaceTools.Args(call);
+        var to = call.Name == "browser_open" ? AgentTools.Str(a, "url").Trim()
+            : call.Name == "browser_click" && elements.TryGetValue(AgentTools.Int(a, "element"), out var e) ? e.Href : "";
+        if (Uri.TryCreate(to, UriKind.Absolute, out var u) && (u.Scheme == "file" || (u.Scheme is "http" or "https" && await OwnNetwork.IsPrivateAsync(u))))
+            return new AgentStep.Refuse("That address is inside the network of the PC's owner; it is not open to a conversation from the shared chat page.");
+        return step;
+    }
 
     private AgentStep CheckNow(ToolCall call)
     {
@@ -132,7 +156,7 @@ public sealed class BrowserTools : IAgentToolSet
                     return new AgentStep.Refuse($"Element {e.N} is no field ({e.Kind}). Pick a field from browser_read.");
                 if (AgentTools.Bool(a, "submit"))
                     return new AgentStep.Ask(L("Browser: formulier versturen"), $"{(e.Label.Length == 0 ? e.Kind : e.Label)}: {AgentTools.Str(a, "text")}",
-                        [L("Dit verstuurt het formulier. Kijk eerst in het browservenster wat er staat.")]);
+                        [L("Dit verstuurt het formulier. Kijk eerst in het browservenster wat er staat.")], EveryTime: true);
                 return new AgentStep.Run();
         }
     }
@@ -143,6 +167,13 @@ public sealed class BrowserTools : IAgentToolSet
     {
         if (Host is not { } host) return "The browser is not available.";
         var a = WorkspaceTools.Args(call);
+        // the yes was for the page as it was
+        var page = "";
+        if (asked.TryRemove(call.Id, out var then))
+        {
+            if (then.Reading != reading) return Changed;
+            page = then.Url;
+        }
         switch (call.Name)
         {
             case "browser_open":
@@ -159,7 +190,8 @@ public sealed class BrowserTools : IAgentToolSet
             case "browser_click":
                 {
                     int n = AgentTools.Int(a, "element");
-                    var ok = await host.Eval(Call("const e = document.querySelector('[data-wam=\"' + n + '\"]'); if (!e) return false; e.scrollIntoView({block: 'center'}); e.click(); return true;", ("n", n)));
+                    var ok = await host.Eval(Call("if (page && location.href !== page) return 'changed'; const e = document.querySelector('[data-wam=\"' + n + '\"]'); if (!e) return false; e.scrollIntoView({block: 'center'}); e.click(); return true;", ("n", n), ("page", page)));
+                    if (ok == "\"changed\"") return Changed;
                     if (ok != "true") return $"Element {n} is no longer on the page. Use browser_read.";
                     await host.Settle();
                     return await Read();
@@ -168,7 +200,8 @@ public sealed class BrowserTools : IAgentToolSet
                 {
                     int n = AgentTools.Int(a, "element");
                     bool submit = AgentTools.Bool(a, "submit");
-                    var ok = await host.Eval(Call(TypeScript, ("n", n), ("text", AgentTools.Str(a, "text")), ("submit", submit)));
+                    var ok = await host.Eval(Call(TypeScript, ("n", n), ("text", AgentTools.Str(a, "text")), ("submit", submit), ("page", page)));
+                    if (ok == "\"changed\"") return Changed;
                     if (ok != "true") return $"Element {n} is no longer on the page. Use browser_read.";
                     if (!submit) return $"Typed into element {n}.";
                     await host.Settle();
@@ -182,6 +215,7 @@ public sealed class BrowserTools : IAgentToolSet
         "JSON.stringify((function(" + string.Join(", ", args.Select(x => x.Name)) + ") {\n" + body + "\n})(" + string.Join(", ", args.Select(x => JsonSerializer.Serialize(x.Value))) + "))";
 
     private const string TypeScript = """
+        if (page && location.href !== page) return 'changed';
         const e = document.querySelector('[data-wam="' + n + '"]');
         if (!e) return false;
         e.focus();
@@ -239,6 +273,8 @@ public sealed class BrowserTools : IAgentToolSet
         catch (JsonException) { }
         if (page == null) return "The page could not be read (it may still be loading). Try browser_read.";
         elements = page.Els.ToDictionary(e => e.N);
+        address = page.Url;
+        Interlocked.Increment(ref reading);
         var list = page.Els.Select(e =>
         {
             var line = $"[{e.N}] {e.Kind}";

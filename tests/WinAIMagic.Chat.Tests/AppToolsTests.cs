@@ -56,6 +56,22 @@ public class AppToolsTests : ChatTest
 
     private List<string> Results => C.Messages.Where(m => m.Role == ChatRole.Tool).Select(m => m.Text).ToList();
 
+    /// <summary>A page in the browser and a mail are other people's words, as a page of the web tools is.</summary>
+    [Fact]
+    public void WhatCountsAsReadingTheWeb()
+    {
+        foreach (var (tool, web) in new[] { ("fetch_url", true), ("browser_read", true), ("mail_read", true), ("read_file", false) })
+        {
+            var store = new ConversationStore();
+            store.NewConversation();
+            var id = store.Selection!.Value;
+            store.Update(id, c => c.Messages.AddRange([new ChatMessage { Role = ChatRole.User, Text = "vraag" }, new ChatMessage { Role = ChatRole.Assistant, ToolCalls = [new ToolCall("1", tool, "{}")] }]));
+            Assert.Equal(web, new ChatClient().ReadWeb(id, store));
+        }
+        Assert.False(ChatClient.AsksForPlan("allow", admin: false, afterWeb: false, autoApprove: false));
+        Assert.True(ChatClient.AsksForPlan("allow", admin: false, afterWeb: true, autoApprove: false));
+    }
+
     [Fact]
     public void ThePromptSaysWhereItRunsAndTheToolsAreThere()
     {

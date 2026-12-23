@@ -19,12 +19,12 @@ Under **Name and logo** you give the page a name and a logo of your own. They sh
 ## Shared folders
 A colleague can work in a folder with the model when you share it under **Shared folders**. They choose such a folder, or a folder inside it. Every file the model writes and every command it runs is first approved by the colleague in the browser, also where you allowed it for yourself. A right you set to Deny stays a no.
 
-> A command runs as your user on this PC. So the code gives more than a conversation: only give it to people you trust.
+> A command runs as your user on this PC. So the code gives more than a conversation: only give it to people you trust. A command can also reach other devices in your network. If you do not want that, share no folders, or set **Run commands, scripts and apps** to Deny.
 
-Your mail, programs, system settings, tasks and connectors cannot be used from the chat page. When the browser for the model is on, a colleague gets a separate private window, without your logins. Your system prompt and your general notes (WINAIMAGIC.md) do apply in every conversation, also a colleague's: do not put anything secret in them. A colleague's conversation adds nothing to them.
+Your mail, programs, system settings, tasks and connectors cannot be used from the chat page. When the browser for the model is on, a colleague gets a separate private window, without your logins. That window and the reading of web pages open addresses on the internet only: not this PC, your router or your NAS. Your system prompt and your general notes (WINAIMAGIC.md) do apply in every conversation, also a colleague's: do not put anything secret in them. A colleague's conversation adds nothing to them.
 
 ## VS Code and other programs
-The address `http://<address of this PC>:8090/v1` is OpenAI-compatible. The access code is the API key. In VS Code, for example, use the Continue or Cline extension. The settings show the address, the model and a ready `config.yaml` for Continue, each with a **Copy** button.
+The address `http://<address of this PC>:8090/v1` is OpenAI-compatible. The access code is the API key. In VS Code, for example, use the Continue or Cline extension. The settings show the address, the model and a ready `config.yaml` for Continue, each with a **Copy** button. A program sends an image in the request itself; the PC does not fetch an image by its address.
 
 ## Your own phone
 On your phone you get all your own conversations, with the same tools and approvals as on the PC. A message you send while the model works goes with its next step.

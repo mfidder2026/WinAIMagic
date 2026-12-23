@@ -771,19 +771,23 @@ $("noFolder").onclick = () => chooseFolder("");
 $("folders").onclick = e => { if (e.target.id === "folders") $("folders").classList.add("hidden"); };
 
 /* ---------- markdown ---------- */
-const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 function inline(s) {
-  const codes = [];
-  s = s.replace(/`([^`\n]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
+  // Every tag that is made waits here behind a mark until all rules are done: a rule that looked at an earlier rule's
+  // HTML put an address inside an attribute, and a text from a web page could run a script that way.
+  const kept = [];
+  const keep = html => `\u0000${kept.push(html) - 1}\u0000`;
+  const link = (url, text) => keep(`<a href="${url}" target="_blank" rel="noopener noreferrer">`) + text + keep("</a>");
+  s = s.replace(/\u0000/g, "").replace(/`([^`\n]+)`/g, (_, c) => keep(`<code>${esc(c)}</code>`));
   s = esc(s);
-  // a picture from the internet shows as a link: loading it by itself would tell its server something, and what is in the address
-  s = s.replace(/!\[([^\]]*)\]\((https?:[^)\s]+)\)/g, (_, name, url) => `[${name || url}](${url})`)
-       .replace(/\[([^\]]+)\]\((https?:[^)\s]+|mailto:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
-       .replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:!?])/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>')
+  // a picture from the internet is a link: loading it by itself tells its server what an answer put in the address
+  s = s.replace(/!\[([^\]]*)\]\((https?:[^)\s\u0000]+)\)/g, (_, alt, url) => link(url, "🖼 " + (alt || keep(url))))
+       .replace(/\[([^\]]+)\]\((https?:[^)\s\u0000]+|mailto:[^)\s\u0000]+)\)/g, (_, text, url) => link(url, text))
+       .replace(/(^|[\s(])(https?:\/\/[^\s<)\u0000]+[^\s<).,;:!?\u0000])/g, (_, before, url) => before + link(url, keep(url)))
        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/__([^_]+)__/g, "<strong>$1</strong>")
        .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>").replace(/(^|[^_\w])_([^_\n]+)_(?!\w)/g, "$1<em>$2</em>")
        .replace(/~~([^~]+)~~/g, "<del>$1</del>");
-  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[+i])}</code>`);
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[+i]);
 }
 const KW = /\b(function|return|if|else|for|while|do|switch|case|break|continue|const|let|var|class|struct|enum|import|from|export|def|lambda|async|await|try|catch|except|finally|throw|raise|new|this|self|true|false|null|nil|None|True|False|public|private|static|void|int|string|bool|func|guard|in|of|with|as|is|not|and|or|fn|pub|impl|use|mod|match|package|interface|type|extends|implements|yield|elif|SELECT|FROM|WHERE|INSERT|UPDATE|DELETE|JOIN|ORDER|BY|GROUP)\b/g;
 function highlight(code) {

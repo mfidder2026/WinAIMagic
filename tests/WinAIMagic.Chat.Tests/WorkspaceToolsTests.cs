@@ -239,6 +239,18 @@ public class WorkspaceToolsTests : ChatTest
 }
 
 /// <summary>The sandbox on Windows: every way a path can lead out of the folder, or mean something else than it looks.</summary>
+public class ApprovalCardTests : ChatTest
+{
+    /// <summary>The card shows the start of a long file, and says that there is more.</summary>
+    [Fact]
+    public void TheApprovalCardSaysWhatItLeavesOut()
+    {
+        static string Card(int n) => WorkspaceTools.ApprovalText(new ToolCall("1", "write_file", new JsonObject { ["path"] = "a", ["content"] = new string('a', n) }.ToJsonString())).Detail;
+        Assert.Equal(1500, Card(1500).Length);
+        Assert.EndsWith("… nog 12 tekens, hier niet getoond", Card(1512));
+    }
+}
+
 public class SandboxTests : ChatTest
 {
     private readonly string dir;

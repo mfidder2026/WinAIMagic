@@ -3,6 +3,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
+using WinAIMagic.Chat;
 using WinAIMagic.Chat.Agent;
 using WinAIMagic.Core.Support;
 using static WinAIMagic.Core.Support.Lang;
@@ -15,13 +16,15 @@ namespace WinAIMagic.App;
 /// Before, every page brought it over the chat (the owner on the Mac, 2026-11-16).
 ///
 /// For colleagues on the shared chat page: a private window without the owner's logins, that keeps nothing and never comes forward (they
-/// are not at this PC to act in it).</summary>
+/// are not at this PC to act in it). It has a data folder of its own, because it is started differently: all it opens goes through the
+/// GuestRelay, which knows no address on this PC or in its own network.</summary>
 public sealed class BrowserWindow(DispatcherQueue ui, bool forColleagues = false) : IBrowserHost
 {
     private Window? window;
     private WebView2? web;
     private TaskCompletionSource<string?>? loading;
     private bool navigating;
+    private GuestRelay? relay;
 
     public bool IsOpen => web?.CoreWebView2?.Source is { Length: > 0 } s && s != "about:blank";
     public bool CanGoBack => web?.CoreWebView2?.CanGoBack == true;
@@ -48,7 +51,9 @@ public sealed class BrowserWindow(DispatcherQueue ui, bool forColleagues = false
         window.AppWindow.SetIcon(Path.Combine(Paths.AppRoot, "Assets", "WinAIMagic.ico"));
         window.Closed += (_, _) => { web = null; window = null; loading?.TrySetResult("the window was closed"); };
         // cookies of its own, kept between starts
-        var env = await CoreWebView2Environment.CreateWithOptionsAsync(null, Path.Combine(Paths.AppData, "Browser"), new CoreWebView2EnvironmentOptions());
+        var start = new CoreWebView2EnvironmentOptions();
+        if (forColleagues) start.AdditionalBrowserArguments = (relay ??= new GuestRelay()).BrowserArguments;
+        var env = await CoreWebView2Environment.CreateWithOptionsAsync(null, Path.Combine(Paths.AppData, forColleagues ? "BrowserGuests" : "Browser"), start);
         // in the taskbar, not over the chat
         if (window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter p) p.Minimize(false);
         Show();
@@ -60,7 +65,12 @@ public sealed class BrowserWindow(DispatcherQueue ui, bool forColleagues = false
         }
         else await web.EnsureCoreWebView2Async(env);
         var c = web.CoreWebView2;
-        c.NavigationStarting += (_, _) => navigating = true;
+        c.NavigationStarting += (_, e) =>
+        {
+            if (forColleagues && !BrowserTools.GuestMayOpen(e.Uri)) e.Cancel = true;
+            else navigating = true;
+        };
+        c.FrameNavigationStarting += (_, e) => { if (forColleagues && !BrowserTools.GuestMayOpen(e.Uri)) e.Cancel = true; };
         c.NavigationCompleted += (_, e) =>
         {
             navigating = false;
@@ -134,5 +144,5 @@ public sealed class BrowserWindow(DispatcherQueue ui, bool forColleagues = false
         return true;
     });
 
-    public void Close() => ui.TryEnqueue(() => window?.Close());
+    public void Close() => ui.TryEnqueue(() => { window?.Close(); relay?.Dispose(); });
 }

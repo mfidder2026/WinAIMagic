@@ -237,7 +237,9 @@ internal static class FakeEngine
         else if (ask.Contains("surf") && tools == 0)
         {
             // the browser agent: its own window, the page as text (Instellingen → Agent → Browser on)
-            await ToolCall(s, "browser_open", "{\"url\":\"https://example.com\"}", "call_b");
+            // "surf http://…" opens that address
+            var to = System.Text.RegularExpressions.Regex.Match(ask, @"https?://[^\s""\\]+");
+            await ToolCall(s, "browser_open", $"{{\"url\":\"{(to.Success ? to.Value : "https://example.com")}\"}}", "call_b");
             finish = "tool_calls";
         }
         else if (ask.Contains("bestand") && tools == 0)

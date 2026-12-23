@@ -13,6 +13,9 @@ public sealed record TelegramAccount(long Id, string Name);
 public sealed class TelegramAccess
 {
     public const double CodeMinutes = 10;
+    /// <summary>Six digits are few: after this many wrong ones a new code is needed.</summary>
+    public const int MostWrong = 10;
+    private int wrong;
     public List<TelegramAccount> Accounts { get; set; } = [];
     public string? Code { get; private set; }
     public DateTimeOffset? CodeUntil { get; private set; }
@@ -23,6 +26,7 @@ public sealed class TelegramAccess
     public string NewCode(DateTimeOffset? now = null)
     {
         Code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+        wrong = 0;
         CodeUntil = (now ?? DateTimeOffset.Now).AddMinutes(CodeMinutes);
         return Code;
     }
@@ -38,7 +42,10 @@ public sealed class TelegramAccess
         if (Code is not { } code || CodeUntil is not { } until || (now ?? DateTimeOffset.Now) >= until) return new(Kind.Ignored);
         var words = (message.Text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0 || words[^1] != code || !(words.Length == 1 || (words.Length == 2 && words[0].StartsWith("/start", StringComparison.Ordinal))))
+        {
+            if (words.Length > 0 && words[^1].Length == 6 && words[^1].All(char.IsDigit) && ++wrong >= MostWrong) CancelCode();
             return new(Kind.Ignored);
+        }
         var account = new TelegramAccount(from.Id, from.Name);
         Accounts.Add(account);
         CancelCode();

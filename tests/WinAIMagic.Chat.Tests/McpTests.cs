@@ -216,6 +216,16 @@ public class McpPartsTests : ChatTest
     }
 
     [Fact]
+    public void LoginAddressesAreChecked()
+    {
+        foreach (var ok in new[] { "https://login.voorbeeld.nl/authorize?x=1", "http://127.0.0.1:8000/a", "http://localhost/a", "http://[::1]:80/a" }) Assert.True(McpOAuth.IsSafe(ok), ok);
+        foreach (var bad in new[] { "file:///C:/Windows/System32/calc.exe", @"\\1.2.3.4\share", "http://login.voorbeeld.nl/a", "ms-settings:abc", "ftp://127.0.0.1/a", "https://", "" }) Assert.False(McpOAuth.IsSafe(bad), bad);
+        var server = new Uri("https://mcp.voorbeeld.nl/v1/mcp");
+        foreach (var ok in new[] { "https://mcp.voorbeeld.nl/v1/mcp", "https://MCP.voorbeeld.nl", "https://mcp.voorbeeld.nl/", "https://mcp.voorbeeld.nl:443/v1/" }) Assert.True(McpOAuth.Covers(ok, server), ok);
+        foreach (var bad in new[] { "https://ander.nl/v1/mcp", "http://mcp.voorbeeld.nl/v1/mcp", "https://mcp.voorbeeld.nl/v2", "https://mcp.voorbeeld.nl/v1/mcp/x", "https://mcp.voorbeeld.nl:8443/" }) Assert.False(McpOAuth.Covers(bad, server), bad);
+    }
+
+    [Fact]
     public void PKCEAndMetadataAddresses()
     {
         // RFC 7636, appendix B

@@ -461,6 +461,104 @@ public class ShareServerAppTests : ShareTest
     }
 
     [Fact]
+    public async Task ANegativeLengthIsNoRequest()
+    {
+        Assert.Null(ShareRequest.Parse("POST / HTTP/1.1\r\nContent-Length: -1"u8));
+        Assert.Null(ShareRequest.Parse("POST / HTTP/1.1\r\nContent-Length: +5"u8));
+        Assert.Null(ShareRequest.Parse("POST / HTTP/1.1\r\nContent-Length: 99999999999999999999999"u8));
+        Assert.NotNull(ShareRequest.Parse("POST / HTTP/1.1\r\nContent-Length: 5"u8));
+        Settings.Shared.ShareEnabled = true;
+        await Apply();
+        Assert.StartsWith("HTTP/1.1 400", await Raw("GET / HTTP/1.1\r\nContent-Length: -1\r\n\r\n"));
+    }
+
+    /// <summary>Who showed the code is out of the strangers' way, and a stranger who pairs has to send his few bytes at once.</summary>
+    [Fact]
+    public async Task ASlowOrUnknownVisitorTakesNoRoom()
+    {
+        var head = ShareConnection.HeadTime;
+        Settings.Shared.ShareEnabled = Settings.Shared.SharePhone = Settings.Shared.SharePhoneLan = true;
+        await Apply();
+        var open = new List<TcpClient>();
+        async Task Open(string text)
+        {
+            var tcp = new TcpClient();
+            open.Add(tcp);
+            await tcp.ConnectAsync(IPAddress.Loopback, Settings.Shared.SharePort);
+            await tcp.GetStream().WriteAsync(Encoding.UTF8.GetBytes(text));
+        }
+        try
+        {
+            // with the code, still sending: these do not count as strangers
+            for (int i = 0; i < 20; i++) await Open($"POST /v1/chat/completions HTTP/1.1\r\nX-Access-Code: {Code}\r\nContent-Length: 100\r\n\r\nbegin");
+            await Task.Delay(300);
+            for (int i = 0; i < ShareListener.MaxStrangersPerAddress - 1; i++) await Open("GET /");
+            await Task.Delay(300);
+            Assert.StartsWith("HTTP/1.1 200", await Raw("GET /api/brand HTTP/1.1\r\n\r\n"));
+            await Open("GET /");
+            await Task.Delay(300);
+            Assert.Equal("", await Raw("GET /api/brand HTTP/1.1\r\n\r\n"));
+            // a large body without the code is answered on its head alone
+            foreach (var tcp in open) tcp.Dispose();
+            await Task.Delay(300);
+            Assert.StartsWith("HTTP/1.1 401", await Raw("POST /api/chats HTTP/1.1\r\nContent-Length: 60000000\r\n\r\n"));
+            ShareConnection.HeadTime = TimeSpan.FromMilliseconds(500);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            using var slow = new TcpClient();
+            await slow.ConnectAsync(IPAddress.Loopback, Settings.Shared.SharePort);
+            await slow.GetStream().WriteAsync("POST /api/owner/pair HTTP/1.1\r\nContent-Length: 1000\r\n\r\n"u8.ToArray());
+            var feeding = Task.Run(async () => { try { while (true) { await slow.GetStream().WriteAsync("x"u8.ToArray()); await Task.Delay(100); } } catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { } });
+            var answer = new byte[64];
+            int n = await slow.GetStream().ReadAsync(answer);
+            Assert.StartsWith("HTTP/1.1 4", Encoding.UTF8.GetString(answer, 0, n));
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), clock.Elapsed.ToString());
+            slow.Dispose();
+            await feeding;
+        }
+        finally { ShareConnection.HeadTime = head; foreach (var tcp in open) tcp.Dispose(); }
+    }
+
+    /// <summary>The policy names the page's one script by the hash of what is really sent, and there is nothing else that could run.</summary>
+    [Fact]
+    public async Task ThePageAllowsOnlyItsOwnScript()
+    {
+        Settings.Shared.ShareEnabled = true;
+        await Apply();
+        using var page = await Http.GetAsync(Address + "/");
+        var html = (await page.Content.ReadAsStringAsync()).Replace("\r\n", "\n");
+        Assert.Equal(2, html.Split("<script").Length);
+        var script = html[(html.IndexOf("<script>", StringComparison.Ordinal) + 8)..html.IndexOf("</script>", StringComparison.Ordinal)];
+        var policy = page.Headers.GetValues("Content-Security-Policy").Single();
+        Assert.Contains($"script-src 'sha256-{Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(script)))}';", policy);
+        foreach (var rule in new[] { "default-src 'none'", "connect-src 'self'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'" }) Assert.Contains(rule, policy);
+        Assert.Equal("nosniff", page.Headers.GetValues("X-Content-Type-Options").Single());
+        Assert.Equal("no-referrer", page.Headers.GetValues("Referrer-Policy").Single());
+        Assert.DoesNotMatch(@"<[a-z][^>]*\son[a-z]+\s*=", html[..html.IndexOf("<script>", StringComparison.Ordinal)]);
+    }
+
+    /// <summary>The engine fetches what a request names by its address, from this PC: a colleague's program could read the network so.</summary>
+    [Fact]
+    public async Task AProgramCannotLetTheEngineFetchAnAddress()
+    {
+        Settings.Shared.ShareEnabled = true;
+        await Apply();
+        Engine.Always = _ => FakeEngine.Say("ok");
+        static JsonObject Ask(string type, JsonNode picture) => new()
+        {
+            ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = new JsonArray(new JsonObject { ["type"] = type, [type] = picture }) }), ["stream"] = true,
+        };
+        foreach (var (type, key) in new[] { ("image_url", "url"), ("video_url", "url"), ("input_video", "data"), ("input_audio", "data") })
+            foreach (var address in new[] { "http://192.168.1.1/cam.jpg", "HTTPS://nas.example/a", "file:///C:/geheim.png" })
+                Assert.Equal(400, (await Call("POST", "/v1/chat/completions", Ask(type, new JsonObject { ["detail"] = "low", [key] = address }))).Status);
+        Assert.Equal(400, (await Call("POST", "/v1/chat/completions", Ask("image_url", "http://192.168.1.1/cam.jpg"))).Status);
+        Assert.Empty(Engine.Requests);
+        Assert.Equal(200, (await Call("POST", "/v1/chat/completions", Ask("image_url", new JsonObject { ["url"] = "data:image/png;base64,AAAA" }))).Status);
+        // an address in the text, or in a tool's arguments, is only text
+        Assert.Equal(200, (await Call("POST", "/v1/chat/completions", new JsonObject { ["stream"] = true, ["url"] = "http://x/", ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = "http://192.168.1.1/" }) })).Status);
+        Assert.Equal(2, Engine.Requests.Count);
+    }
+
+    [Fact]
     public async Task OneAddressCannotTakeEveryConnection()
     {
         Settings.Shared.ShareEnabled = true;
@@ -468,7 +566,7 @@ public class ShareServerAppTests : ShareTest
         var open = new List<TcpClient>();
         try
         {
-            for (int i = 0; i < ShareListener.MaxPerAddress; i++)
+            for (int i = 0; i < ShareListener.MaxStrangersPerAddress; i++)
             {
                 var tcp = new TcpClient();
                 await tcp.ConnectAsync(IPAddress.Loopback, Settings.Shared.SharePort);

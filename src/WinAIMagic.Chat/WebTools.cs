@@ -49,15 +49,31 @@ public static class WebTools
     /// <summary>Notice: something the user should see, such as Brave failing while another engine answered.</summary>
     public sealed record Result(string Text, List<Source> Sources, string? Notice = null);
 
-    /// <summary>All web traffic; tests put a fake behind it.</summary>
-    public static HttpClient Http { get; set; } = NewClient();
-
-    private static HttpClient NewClient() => new(new SocketsHttpHandler
+    /// <summary>The searches; tests put a fake behind all web traffic here (null: the real one again).</summary>
+    public static HttpClient Http
     {
-        AutomaticDecompression = DecompressionMethods.All,
-        ConnectTimeout = TimeSpan.FromSeconds(20),
-    })
-    { Timeout = Timeout.InfiniteTimeSpan };
+        get => fake ?? searches;
+        set => fake = value;
+    }
+    private static HttpClient? fake;
+    private static readonly HttpClient searches = NewClient(new SocketsHttpHandler());
+    // pages: a redirect is looked at before it is followed (FetchAsync)
+    private static readonly HttpClient pages = NewClient(new SocketsHttpHandler { AllowAutoRedirect = false });
+    // for the shared chat page: without the owner's cookies, and only to an address that was checked as it connects
+    internal static readonly HttpClient GuestPages = NewClient(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
+        ConnectCallback = async (c, ct) => await OwnNetwork.ConnectPublicAsync(c.DnsEndPoint.Host, c.DnsEndPoint.Port, ct).ConfigureAwait(false),
+    });
+    // the same where Windows is set to a proxy: that one makes the connection
+    private static readonly HttpClient guestPagesByProxy = NewClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+
+    private static HttpClient NewClient(SocketsHttpHandler handler)
+    {
+        handler.AutomaticDecompression = DecompressionMethods.All;
+        handler.ConnectTimeout = TimeSpan.FromSeconds(20);
+        return new(handler) { Timeout = Timeout.InfiniteTimeSpan };
+    }
 
     public static async Task<Result> RunAsync(ToolCall call, CancellationToken ct = default)
     {
@@ -278,15 +294,40 @@ public static class WebTools
 
     // MARK: - fetch
 
+    /// <summary>Opens a page and follows its redirects. A conversation from the shared chat page (guest) never gets an address on this PC or
+    /// in its own network. For the owner's own conversations such an address opens when it is asked for, but a page on the internet
+    /// cannot send the model there.</summary>
+    private static async Task<HttpResponseMessage> OpenAsync(Uri first, bool guest, CancellationToken ct)
+    {
+        var url = first;
+        bool? inside = null;
+        for (int hop = 0; ; hop++)
+        {
+            if (guest) await OwnNetwork.PublicAsync(url.Host, ct).ConfigureAwait(false);
+            var client = fake ?? (!guest ? pages : OwnNetwork.ProxyFor(url) == null ? GuestPages : guestPagesByProxy);
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.TryAddWithoutValidation("User-Agent", HTML.UserAgent);
+            HttpResponseMessage resp;
+            try { resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false); }
+            catch (HttpRequestException e) when (e.InnerException is PrivateAddress p) { throw p; }
+            if ((int)resp.StatusCode is not (301 or 302 or 303 or 307 or 308) || resp.Headers.Location is not { } to) return resp;
+            resp.Dispose();
+            if (hop >= 10) throw new HttpRequestException("too many redirects");
+            var next = new Uri(url, to);
+            if (next.Scheme is not ("http" or "https") || (url.Scheme == "https" && next.Scheme == "http")) throw new HttpRequestException($"redirect to {next.Scheme}://{next.Host} is not followed");
+            if (!guest && !(inside ??= await OwnNetwork.IsPrivateAsync(first, ct).ConfigureAwait(false)) && await OwnNetwork.IsPrivateAsync(next, ct).ConfigureAwait(false))
+                throw new PrivateAddress();
+            url = next;
+        }
+    }
+
     public static async Task<(string Title, string Body)> FetchAsync(string urlString, CancellationToken ct = default)
     {
         if (!Uri.TryCreate(urlString, UriKind.Absolute, out var url) || !(url.Scheme is "http" or "https"))
             throw new ArgumentException("bad URL");
-        using var req = new HttpRequestMessage(HttpMethod.Get, url);
-        req.Headers.TryAddWithoutValidation("User-Agent", HTML.UserAgent);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(20));
-        using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false);
+        using var resp = await OpenAsync(url, ChatClient.RunWeb, limit.Token).ConfigureAwait(false);
         var type = resp.Content.Headers.ContentType?.ToString() ?? "";
         await using var stream = await resp.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false);
         var buffer = new byte[3 << 20];

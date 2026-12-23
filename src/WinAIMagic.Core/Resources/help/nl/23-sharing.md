@@ -19,12 +19,12 @@ Onder **Naam en logo** geef je de pagina een eigen naam en een eigen logo. Die s
 ## Gedeelde mappen
 Een collega kan met het model in een map werken als jij die deelt bij **Gedeelde mappen**. Hij kiest zo'n map, of een map daarbinnen. Elk bestand dat het model schrijft en elk commando dat het uitvoert, keurt de collega eerst goed in de browser. Dat is ook zo als jij het voor jezelf hebt toegestaan. Staat een recht bij jou op Weigeren, dan blijft het nee.
 
-> Een commando draait als jouw gebruiker op deze pc. De code geeft dus meer dan alleen een gesprek: geef hem alleen aan mensen die je vertrouwt.
+> Een commando draait als jouw gebruiker op deze pc. De code geeft dus meer dan alleen een gesprek: geef hem alleen aan mensen die je vertrouwt. Een commando kan ook bij andere apparaten in je netwerk. Wil je dat niet, deel dan geen mappen, of zet **Commando's, scripts en apps starten** op Weigeren.
 
-Je mail, programma's, systeeminstellingen, taken en connectors zijn op de chatpagina niet te gebruiken. Staat de browser voor het model aan, dan krijgt een collega een apart privévenster, zonder jouw aanmeldingen. Je systeemprompt en je algemene notities (WINAIMAGIC.md) gelden wel in elk gesprek, ook dat van een collega: zet er niets geheims in. Een gesprek van een collega schrijft er zelf niets bij.
+Je mail, programma's, systeeminstellingen, taken en connectors zijn op de chatpagina niet te gebruiken. Staat de browser voor het model aan, dan krijgt een collega een apart privévenster, zonder jouw aanmeldingen. Dat venster en het lezen van webpagina's openen alleen adressen op internet: niet deze pc, je router of je NAS. Je systeemprompt en je algemene notities (WINAIMAGIC.md) gelden wel in elk gesprek, ook dat van een collega: zet er niets geheims in. Een gesprek van een collega schrijft er zelf niets bij.
 
 ## VS Code en andere programma's
-Het adres `http://<adres van deze pc>:8090/v1` is OpenAI-compatibel. De toegangscode is de API-sleutel. Gebruik in VS Code bijvoorbeeld de extensie Continue of Cline. De instellingen tonen het adres, het model en een kant-en-klare `config.yaml` voor Continue, elk met een knop **Kopieer**.
+Het adres `http://<adres van deze pc>:8090/v1` is OpenAI-compatibel. De toegangscode is de API-sleutel. Gebruik in VS Code bijvoorbeeld de extensie Continue of Cline. De instellingen tonen het adres, het model en een kant-en-klare `config.yaml` voor Continue, elk met een knop **Kopieer**. Een afbeelding stuurt een programma mee in het verzoek zelf; een adres van een afbeelding haalt de pc niet op.
 
 ## Je eigen telefoon
 Op je telefoon krijg je al je eigen gesprekken, met hetzelfde gereedschap en dezelfde goedkeuringen als op de pc. Een bericht dat je stuurt terwijl het model werkt, gaat mee met zijn volgende stap.

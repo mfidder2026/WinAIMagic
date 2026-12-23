@@ -308,10 +308,21 @@ public class WebChatIntegrationTests : ShareTest
         Assert.True(File.Exists(Path.Combine(folder, "groet.txt")));
         // what the model writes shows as text; and if markup got through, it still runs nothing
         Assert.Contains("onerror", await Js("document.querySelector('#thread').innerText"));
-        Assert.Equal("[0,\"plaat\"]", await Js("[document.querySelectorAll('#thread img').length, document.querySelector('#thread .msg.assistant a').textContent]"));   // a picture from elsewhere waits for a click
+        Assert.Equal("[0,\"🖼 plaat\"]", await Js("[document.querySelectorAll('#thread img').length, document.querySelector('#thread .msg.assistant a').textContent]"));   // a picture from elsewhere waits for a click
         await Js("(document.body.insertAdjacentHTML('beforeend', '<img src=x onerror=\"window.hacked=1\"><a id=evil href=\"javascript:window.hacked=1\">x</a>'), document.getElementById('evil').click(), 1)");
         await Task.Delay(500);
         Assert.Equal("false", await Js("!!window.hacked"));
+        // texts made to get an attribute or a tag of their own out of the rules for links: only the page's own tags come out
+        var attacks = new JsonArray("[a](https://x.example/__b__**c**)", "[https://x.example/ onmouseover=alert(1) ](https://y.example/)", "![https://x.example/ onerror=alert(1) x](https://y.example/z)",
+            "[x](https://x.example/\"onclick=\"alert(1))", "[x](https://x.example/'onclick='alert(1))", "![a](https://x.example/`b`onerror=alert(1))", "`<img src=x onerror=alert(1)>`",
+            "[![b](https://x.example/b)](https://y.example/ onfocus=alert(1) )", "\u00000\u0000 `a` \u00001\u0000", "[a](javascript:alert(1))", "**<svg onload=alert(1)>**", "[`c`](https://x.example/_d_)");
+        Assert.Equal("[]", await Js(attacks.ToJsonString() + """
+            .flatMap(t => { const d = document.createElement('template'); d.innerHTML = inline(t);
+                return [...d.content.querySelectorAll('*')].filter(e => !['A','CODE','STRONG','EM','DEL'].includes(e.tagName) || [...e.attributes].some(x => !['href','target','rel'].includes(x.name))
+                    || (e.tagName === 'A' && (!/^(https?|mailto):/.test(e.getAttribute('href')) || /[<>\u0000]/.test(e.getAttribute('href')) || e.rel !== 'noopener noreferrer'))).map(e => t + ' => ' + e.outerHTML); })
+            """));
+        Assert.Equal("\"https://x.example/__b__**c**\"", await Js("(() => { const d = document.createElement('template'); d.innerHTML = inline('[a](https://x.example/__b__**c**)'); return d.content.querySelector('a').getAttribute('href'); })()"));
+
         Assert.Contains("Schrijf een groet", await Js("document.getElementById('list').innerText"));
 
         // the link in the QR code: this browser becomes the owner's phone

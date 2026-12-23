@@ -71,6 +71,8 @@ public sealed class ChatClient(HttpClient? http = null)
     /// <summary>A conversation from the chat page on the network (Instellingen → Delen): a colleague, not the owner.</summary>
     public static bool RunWeb => runWeb.Value;
     private static readonly AsyncLocal<bool> runWeb = new();
+    /// <summary>Tests: what follows in this flow runs as a conversation from the shared chat page.</summary>
+    internal static void ActAsGuestForTests() => runWeb.Value = true;
 
     /// <summary>What a web conversation may use: the web, the browser, its folder (every change asked), skills and steps. Not the
     /// owner's mail, apps, system, tasks, connectors, the app itself or the Studio: a colleague's own yes cannot guard those.</summary>
@@ -795,7 +797,7 @@ public sealed class ChatClient(HttpClient? http = null)
                     }
                     else if (isApp)
                     {
-                        var output = await RunApp(call, id, ct);
+                        var output = await RunApp(call, id, store, ct);
                         text = output.Text;
                         if (output.Denied) step.Denied = true;
                     }
@@ -918,12 +920,16 @@ public sealed class ChatClient(HttpClient? http = null)
                     var right = s.SystemRight(true);
                     if (right == "deny")
                         return ("The user's settings do not allow changing the system. Tell the user what you would change and how they can do it themselves.", true);
-                    if (right == "ask" || admin)
+                    // after reading the web a page could have made this plan, and it runs outside the fence: then the user sees it, also with
+                    // "Toestaan" and after "Altijd in dit gesprek"
+                    bool afterWeb = ReadWeb(id, store, connectors: true);
+                    if (AsksForPlan(right, admin, afterWeb, s.AutoApprove))
                     {
                         var current = await SystemTools.Preview(plan.Steps, ct);
                         var approval = new Approval(id, call, plan.Summary, string.Join("\n", plan.Steps.Select(x => (x.Admin ? "[admin] " : "") + x.Apply)))
                         {
-                            Warnings = SystemTools.Warnings(plan.Steps, ReadWeb(id, store)),
+                            Warnings = SystemTools.Warnings(plan.Steps, afterWeb),
+                            EveryTime = afterWeb,
                             Steps = plan.Steps.Select((x, i) => new PlanStep(x.Title, x.Apply, current[i], x.Admin)).ToList(),
                             Admin = admin,
                         };
@@ -958,8 +964,10 @@ public sealed class ChatClient(HttpClient? http = null)
         }
     }
 
+    internal static bool AsksForPlan(string right, bool admin, bool afterWeb, bool autoApprove) => right == "ask" || admin || (afterWeb && !autoApprove);
+
     /// <summary>app_help and app_status only read; create_skill writes a skill of the user's own after their yes.</summary>
-    private async Task<(string Text, bool Denied)> RunApp(ToolCall call, Guid id, CancellationToken ct)
+    private async Task<(string Text, bool Denied)> RunApp(ToolCall call, Guid id, ConversationStore store, CancellationToken ct)
     {
         switch (call.Name)
         {
@@ -977,8 +985,10 @@ public sealed class ChatClient(HttpClient? http = null)
                     if (!plan.ReadOnly)
                     {
                         if (right == "deny") return ("The user's settings do not allow changing the app or the system (Systeembeheer). Tell the user how to do it themselves.", true);
-                        if ((right == "ask" || plan.Ask) && !Settings.Shared.AutoApprove
-                            && !await Ask(new Approval(id, call, plan.Title ?? action, plan.Detail ?? "") { Warnings = plan.AfterAnswer ? [L("Dit gebeurt als het antwoord klaar is.")] : [] }, ct))
+                        // after reading the web a page could have asked for this: then it asks, also with Toestaan
+                        bool afterWeb = ReadWeb(id, store, connectors: true);
+                        if ((right == "ask" || plan.Ask || afterWeb) && !Settings.Shared.AutoApprove
+                            && !await Ask(new Approval(id, call, plan.Title ?? action, plan.Detail ?? "") { Warnings = plan.AfterAnswer ? [L("Dit gebeurt als het antwoord klaar is.")] : [], EveryTime = afterWeb }, ct))
                             return ("The user did not approve this. Ask what they want instead.", true);
                     }
                     return (await control.Run(action, args), false);
@@ -1056,12 +1066,15 @@ public sealed class ChatClient(HttpClient? http = null)
         return ($"Planned \"{task.Title}\" ({task.Schedule.Description}); the first run is {next}. The user finds it under Taken in the sidebar.", false);
     }
 
-    /// <summary>The current task (since the user's last question) read the web: a page could have put the plan in the model's mind.</summary>
-    private static bool ReadWeb(Guid id, ConversationStore store)
+    /// <summary>The current task (since the user's last question) read the web: a page could have put the plan in the model's mind.
+    /// The browser and the mail bring in other people's text just as well. Connectors: one of those counts too; not for a connector's own
+    /// next call, or "Toestaan" would mean nothing after its first answer.</summary>
+    internal bool ReadWeb(Guid id, ConversationStore store, bool connectors = false)
     {
         if (store.Find(id) is not { } c) return false;
         int start = c.Messages.FindLastIndex(m => m.Role == ChatRole.User && m.Automatic != true);
-        return start >= 0 && c.Messages.Skip(start).Any(m => m.ToolCalls.Exists(t => WebTools.Names.Contains(t.Name)));
+        return start >= 0 && c.Messages.Skip(start).Any(m => m.ToolCalls.Exists(t => WebTools.Names.Contains(t.Name) || BrowserTools.Shared.Names.Contains(t.Name)
+            || MailTools.Shared.Names.Contains(t.Name) || (connectors && Connectors?.Route(t.Name) != null)));
     }
 
     private static List<ToolActivity> Copy(List<ToolActivity> activities) => [.. activities.Select(a => a with { })];

@@ -337,15 +337,23 @@ public static class WorkspaceTools
                 var content = Str(a, "content") ?? "";
                 var binary = Str(a, "encoding") == "base64";
                 return (L($"Bestand schrijven: {Str(a, "path") ?? ""}"),
-                    binary ? L($"Binair bestand, {DecodeBase64(content)?.Length ?? 0} bytes") : TextLimit.Prefix(content, 1500));
+                    binary ? L($"Binair bestand, {DecodeBase64(content)?.Length ?? 0} bytes") : Shown(content, 1500));
             case "edit_file":
                 return (L($"Bestand aanpassen: {Str(a, "path") ?? ""}"),
-                    $"− {TextLimit.Prefix(Str(a, "old_text") ?? "", 600)}\n+ {TextLimit.Prefix(Str(a, "new_text") ?? "", 600)}");
+                    $"− {Shown(Str(a, "old_text") ?? "", 600)}\n+ {Shown(Str(a, "new_text") ?? "", 600)}");
             case "run_command":
                 return (L("Commando uitvoeren in de werkmap"), Str(a, "command") ?? "");
             default:
                 return (call.Name, call.Arguments);
         }
+    }
+
+    /// <summary>The start of a text on the approval card, which says so when there is more: the user decides on all of it.</summary>
+    private static string Shown(string text, int most)
+    {
+        var start = TextLimit.Prefix(text, most);
+        int more = text.Length - start.Length;
+        return more > 0 ? start + "\n… " + L($"nog {more} tekens, hier niet getoond") : text;
     }
 
     /// <summary>Where a snapshot is needed before this call: the file it writes, or the whole folder for a command (no paths). Null when

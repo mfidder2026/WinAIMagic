@@ -200,7 +200,18 @@ public sealed class ComputerTools : IAgentToolSet
     // checks
 
     private static readonly Regex RiskyWords = new(AgentTools.Risky, RegexOptions.Compiled);
-    private static readonly string[] RiskyKeys = ["enter", "return", "ctrl+enter", "ctrl+return", "delete", "shift+delete", "ctrl+d", "alt+s"];
+
+    /// <summary>Keys that press the button that is ready, send a mail or delete: they ask every time, however they are written.</summary>
+    public static bool IsRisky(string keys)
+    {
+        if (KeyCode(keys.ToLowerInvariant().Replace(" ", "")) is not { } key) return false;
+        return key.Vk is 0x0D or 0x20 or 0x2E                                   // enter, space, delete
+            || (key.Vk == 'D' && key.Modifiers.HasFlag(Mods.Ctrl))             // delete in Explorer and Outlook
+            || (key.Vk == 'S' && key.Modifiers.HasFlag(Mods.Alt));             // Outlook's Send
+    }
+
+    // what the user approves is this element, also when another conversation looks at the program meanwhile
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (Item Item, AutomationElement Element)> approved = new();
 
     public Task<AgentStep> Check(ToolCall call)
     {
@@ -214,13 +225,14 @@ public sealed class ComputerTools : IAgentToolSet
         {
             var keys = AgentTools.Str(a, "keys").ToLowerInvariant().Replace(" ", "");
             if (KeyCode(keys) == null) return Task.FromResult<AgentStep>(new AgentStep.Refuse($"Error: unknown or not allowed keys '{keys}'. Use e.g. enter, escape, tab, ctrl+s. Never alt+f4 or the Windows key."));
-            bool risky = RiskyKeys.Contains(keys);
+            bool risky = IsRisky(keys);
             return Task.FromResult<AgentStep>(new AgentStep.Ask(L($"Toetsen in {name}: {keys}"), keys, risky ? [L("Deze toets kan iets versturen of verwijderen.")] : [], risky));
         }
         (Item Item, AutomationElement Element) found;
         lock (items)
             if (!items.TryGetValue(path, out var list) || !list.TryGetValue(AgentTools.Int(a, "element"), out found))
                 return Task.FromResult<AgentStep>(new AgentStep.Refuse("There is no element with that number. Use computer_look first for the current numbers."));
+        approved[call.Id] = found;
         var item = found.Item;
         var what = item.Title.Length == 0 ? item.Role : $"\"{item.Title}\"";
         if (call.Name == "computer_type")
@@ -257,9 +269,10 @@ public sealed class ComputerTools : IAgentToolSet
             return $"Pressed {AgentTools.Str(a, "keys")}. Use computer_look to see the result.";
         }
         (Item Item, AutomationElement Element) found;
-        lock (items)
-            if (!items.TryGetValue(path, out var list) || !list.TryGetValue(AgentTools.Int(a, "element"), out found))
-                return "The element is gone. Use computer_look.";
+        if (!approved.TryRemove(call.Id, out found))
+            lock (items)
+                if (!items.TryGetValue(path, out var list) || !list.TryGetValue(AgentTools.Int(a, "element"), out found))
+                    return "The element is gone. Use computer_look.";
         var (item, element) = found;
         return await Task.Run(async () =>
         {

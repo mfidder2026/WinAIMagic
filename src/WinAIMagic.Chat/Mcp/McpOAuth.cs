@@ -95,6 +95,20 @@ public sealed class McpOAuth
         catch (Exception e) when (e is HttpRequestException or JsonException or TaskCanceledException) { return null; }
     }
 
+    /// <summary>https, or http to this PC itself.</summary>
+    public static bool IsSafe(string address) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var u) && u.Host.Length > 0
+        && (u.Scheme == "https" || (u.Scheme == "http" && (u.Host.ToLowerInvariant() is "127.0.0.1" or "localhost" or "[::1]")));
+
+    /// <summary>The resource is the connector's own address or a part of it above: the same server, and the start of its path.</summary>
+    public static bool Covers(string resource, Uri server)
+    {
+        if (!Uri.TryCreate(resource, UriKind.Absolute, out var r) || r.Scheme != server.Scheme || r.Port != server.Port
+            || !r.Host.Equals(server.Host, StringComparison.OrdinalIgnoreCase)) return false;
+        var want = r.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return server.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Take(want.Length).SequenceEqual(want);
+    }
+
     // MARK: - logging in
 
     public async Task AuthorizeAsync(Uri server, string? challenge, string name, CancellationToken ct = default)
@@ -111,6 +125,8 @@ public sealed class McpOAuth
         foreach (var u in new[] { ResourceMetadataUrl(challenge) }.OfType<Uri>().Concat(WellKnown(server, "oauth-protected-resource")))
             if (await GetJsonAsync(u, ct).ConfigureAwait(false) is { } m) { resourceMeta = m; break; }
         var resource = (resourceMeta == null ? null : McpTool.Str(resourceMeta, "resource")) ?? server.AbsoluteUri;
+        // a token for another service would go to this one with every message
+        if (!Covers(resource, server)) throw new OAuthException($"The server asks for access to another service ({resource}) than the connector's own address; stopped.");
         var asString = (resourceMeta?["authorization_servers"] as JsonArray)?.FirstOrDefault()?.GetValue<string>()
             ?? (resourceMeta == null ? server.GetLeftPart(UriPartial.Authority) : null);
         if (asString == null || !Uri.TryCreate(asString, UriKind.Absolute, out var asUrl)) throw new OAuthException("The server asks to log in but does not say where.");
@@ -120,6 +136,10 @@ public sealed class McpOAuth
             if (await GetJsonAsync(u, ct).ConfigureAwait(false) is { } m) { meta = m; break; }
         if (meta == null || McpTool.Str(meta, "authorization_endpoint") is not { } authEndpoint || McpTool.Str(meta, "token_endpoint") is not { } tokenEndpoint)
             throw new OAuthException("The login server could not be found.");
+        // these come from the server: a file, a share or another program's address would be opened by Windows, and a password or a token does
+        // not go over plain http
+        foreach (var address in new[] { authEndpoint, tokenEndpoint, McpTool.Str(meta, "registration_endpoint") }.OfType<string>())
+            if (!IsSafe(address)) throw new OAuthException($"The server gives a login address that is not https ({address}); it is not opened.");
         // 3. this app as a client of that server: registered once, kept with its loopback port
         var clientKey = "oauth-client:" + asString;
         Client? client = null;

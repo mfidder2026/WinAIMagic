@@ -137,7 +137,7 @@ internal sealed class TestBrowser : IBrowserHost, IDisposable
     private TaskCompletionSource<string?>? loading;
     private bool navigating;
 
-    public static Task<TestBrowser> Start(string dataDir)
+    public static Task<TestBrowser> Start(string dataDir, string? arguments = null)
     {
         var ready = new TaskCompletionSource<TestBrowser>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
@@ -149,7 +149,7 @@ internal sealed class TestBrowser : IBrowserHost, IDisposable
             {
                 try
                 {
-                    var env = await CoreWebView2Environment.CreateAsync(null, dataDir);
+                    var env = await CoreWebView2Environment.CreateAsync(null, dataDir, new CoreWebView2EnvironmentOptions(arguments));
                     b.controller = await env.CreateCoreWebView2ControllerAsync(b.source.Handle);
                     b.controller.Bounds = new System.Drawing.Rectangle(0, 0, 1000, 700);
                     b.core = b.controller.CoreWebView2;
@@ -248,10 +248,25 @@ public class BrowserToolsTests : ChatTest
         // typing runs, sending the form asks
         int search = Number(shown, "Zoeken");
         Assert.IsType<AgentStep.Run>(await browser.Check(AgentCalls.Call("browser_type", new { element = search, text = "fiets" })));
-        Assert.IsType<AgentStep.Ask>(await browser.Check(AgentCalls.Call("browser_type", new { element = search, text = "fiets", submit = true })));
+        Assert.True(Assert.IsType<AgentStep.Ask>(await browser.Check(AgentCalls.Call("browser_type", new { element = search, text = "fiets", submit = true }))).EveryTime);   // also after Altijd
         await browser.Run(AgentCalls.Call("browser_type", new { element = search, text = "fiets" }), default);
         var after = await browser.Run(AgentCalls.Call("browser_read", new { }), default);
         Assert.Contains("= \"fiets\"", after);
+
+        // the user is asked, another conversation reads another page meanwhile: the yes was for the first one
+        var asked = AgentCalls.Call("browser_click", new { element = Number(after, "Meer tonen") });
+        Assert.IsType<AgentStep.Ask>(await browser.Check(asked));
+        await browser.Run(AgentCalls.Call("browser_read", new { }), default);
+        Assert.Contains("page changed", await browser.Run(asked, default));
+        Assert.IsType<AgentStep.Ask>(await browser.Check(asked));
+        Assert.Contains("Getoond!", await browser.Run(asked, default));
+        // the page itself went on to another address
+        Assert.IsType<AgentStep.Ask>(await browser.Check(asked));
+        await host.Eval("JSON.stringify((location.hash = 'verder', 1))");
+        Assert.Contains("page changed", await browser.Run(asked, default));
+        await host.Eval("JSON.stringify((history.back(), 1))");
+        await host.Settle();
+        await browser.Run(AgentCalls.Call("browser_read", new { }), default);
 
         // what the model types goes in as a value, never as script
         await browser.Run(AgentCalls.Call("browser_type", new { element = search, text = "'); document.title = 'gehackt'; ('" }), default);
@@ -280,6 +295,8 @@ public class ComputerToolsTests : ChatTest
         Assert.Null(ComputerTools.KeyCode("win+r"));    // the Windows key leaves the allowed program
         Assert.Null(ComputerTools.KeyCode("hyper+x"));
         Assert.Null(ComputerTools.KeyCode("f13"));
+        foreach (var k in new[] { "enter", "ctrl + enter", "Shift+Return", "space", "del", "shift+delete", "ctrl+d", "ctrl+shift+d", "alt+s" }) Assert.True(ComputerTools.IsRisky(k), k);
+        foreach (var k in new[] { "ctrl+s", "d", "tab", "backspace", "alt+d", "f13" }) Assert.False(ComputerTools.IsRisky(k), k);
     }
 
     [Fact]

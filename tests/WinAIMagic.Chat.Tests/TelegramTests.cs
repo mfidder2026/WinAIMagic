@@ -73,6 +73,32 @@ public class TelegramAccessTests
         Assert.Equal(TelegramAccess.Kind.Ignored, access.Decide(Message(code, from: 7), now).Kind);   // not for a second account
     }
 
+    /// <summary>Six digits can be tried; after ten wrong ones the code is gone.</summary>
+    [Fact]
+    public void TenWrongCodesEndTheCode()
+    {
+        var access = new TelegramAccess();
+        var code = access.NewCode();
+        var wrong = code == "111111" ? "222222" : "111111";
+        for (int i = 0; i < 9; i++) Assert.Equal(TelegramAccess.Kind.Ignored, access.Decide(Message(wrong)).Kind);
+        access.Decide(Message("hallo daar"));
+        Assert.NotNull(access.Code);
+        access.Decide(Message(wrong));
+        Assert.Null(access.Code);
+        Assert.Equal(TelegramAccess.Kind.Ignored, access.Decide(Message(code)).Kind);
+    }
+
+    [Fact]
+    public void PiecesHoldEveryCharacter()
+    {
+        var text = "a\n\n```x\n" + string.Concat(Enumerable.Repeat("é👍 ", 3000)) + "\n  einde";
+        var parts = TelegramFormat.Pieces(text);
+        Assert.True(parts.Count > 1);
+        Assert.Equal(text, string.Concat(parts));
+        Assert.All(parts, p => Assert.True(p.Length <= TelegramFormat.Limit && !char.IsLowSurrogate(p[0])));
+        Assert.Equal([""], TelegramFormat.Pieces(""));
+    }
+
     [Fact]
     public void TheCodeExpires()
     {
@@ -259,6 +285,26 @@ public class TelegramBridgeTests : ChatTest
             await Push(new JsonObject { ["callback_query"] = new JsonObject { ["id"] = "q2", ["from"] = new JsonObject { ["id"] = 42, ["is_bot"] = false, ["first_name"] = "Mila" }, ["data"] = allow } });
             var late = await WaitForSent(c => Str(c, "method") == "answerCallbackQuery" && Str(c, "callback_query_id") == "q2");
             Assert.NotNull(late["text"]);
+        }
+        finally { service.Stop(); }
+    }
+
+    /// <summary>A long command is shown to its end before the buttons come; one that is too long is for the PC.</summary>
+    [Fact]
+    public async Task ALongQuestionIsShownWhole()
+    {
+        var (service, bridge, _, _) = Make();
+        service.Start();
+        try
+        {
+            await Pair(service);
+            var id = bridge.ConversationFor(service.Accounts[0]);
+            string Long(int n) => string.Concat(Enumerable.Repeat("# niets\n", n));
+            bridge.Approval(new Approval(id, new ToolCall("c", "run_command", "{}"), "Commando", Long(800) + "del EINDE"), false);
+            var last = await WaitForSent(c => Text(c).Contains("del EINDE"));
+            Assert.DoesNotContain("Commando", Text(last));   // the start went in an earlier message
+            bridge.Approval(new Approval(id, new ToolCall("d", "run_command", "{}"), "Lang", Long(9000)), false);
+            Assert.Null((await WaitForSent(c => Text(c).Contains("te lang")))["reply_markup"]);
         }
         finally { service.Stop(); }
     }

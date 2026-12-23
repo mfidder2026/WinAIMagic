@@ -1,4 +1,4 @@
-# Parity with MacAIMagic 1.14.54 (WinAIMagic 1.14.54)
+# Parity with MacAIMagic 1.14.54 (WinAIMagic 1.14.56)
 
 How this version relates to MacAIMagic at commit `ca0b606`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
 
@@ -65,6 +65,31 @@ The questions as they were asked:
 | `Support/SuperVoice`, `Views/SuperVoiceViews` | none | Waits until the owner has heard it on the Mac |
 
 ## Taken over since the first port
+
+### From `747fa95` (a Mac branch, not on its `main` yet): the shared chat stays out of the own network
+
+Only the security parts of that commit, on the owner's request (2026-12-23). The marker above stays at `ca0b606`: `295a304` and `08a2050` (Mac 1.14.55) and the rest of `747fa95` (long command output, large files, speed, texts) still have to be looked at.
+
+**The leak.** In a conversation from the shared chat page the model could open any address that this PC can: its own ports, the router, a NAS. Closed for fetch_url and for the browser, also by a redirect, a name that points into the network, or a page that asks for it itself.
+
+| Mac | Here |
+|---|---|
+| `WebTools.isPrivate`, checked before the request and at each redirect | `OwnNetwork`. Also the networks the PC is on right now (with IPv6 those are ordinary internet addresses), NAT64 and 6to4. Checked again as the connection is made, on the address it connects to, so a name that changes in between gains nothing. A guest's client has no cookies of the owner's |
+| `BrowserTools.web`: a web view without stored logins that cancels navigations | The colleagues' private window existed already. It now has a data folder of its own and one way out: `GuestRelay`, a small proxy in the app that looks up every name itself. WebView2's events do not see everything (sockets, a name that changes); the relay does not need them |
+| An approval counts for the page as it was; a form asks every time | Taken over |
+| Limits of the server | Most were here (time for the head, the body only after the code, a limit per address). New: at most 200 connections, 40 for each address, that did not show the code; a pairing request comes within 10 seconds; a wrong length is no request |
+| Page headers, Markdown without a way to an attribute, approval text whole | The policy and the pictures as links were here. The Markdown rules and the whole text are taken over; `X-Frame-Options` is extra |
+| Browser, mail and connectors count as reading the web; a system plan then asks each time | Taken over |
+| Telegram: ten wrong codes end the code, the whole command is shown | Taken over |
+| Connector login only over https, for its own server; risky keys | Taken over, with Windows' keys |
+
+**Only here:** a program on `/v1` cannot name an image, video or sound by its address. The engine would fetch it from this PC, and the second engine does not check where to. It has to be in the request (`data:`), also when it is on the internet.
+
+**Not closed:** a command in a shared folder. It runs as the owner's user after the colleague's own approval, and Windows has no fence for the network without an administrator. The help says so, and how to turn it off.
+
+**Run here:** the tests with a real WebView2, and a server on 127.0.0.1 that plays both the internet and the own network: a redirect, a frame, a picture, a script's request and a socket got nowhere. With the check taken out those tests fail. Not run: a colleague on another PC, a PC behind a company's proxy, real Telegram, a real connector.
+
+Released as WinAIMagic 1.14.56 (2026-12-23), the next number after the Mac's 1.14.55, with 1.14.54's NVIDIA pack byte for byte (sha256 `cac64cc2…`): no engine changed.
 
 ### Up to `fcf0c5b` (Mac 1.14.52 to 1.14.54): Mistral 5 and Glimmer 1.5
 

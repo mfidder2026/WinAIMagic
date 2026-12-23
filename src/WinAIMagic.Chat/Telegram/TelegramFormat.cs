@@ -42,6 +42,22 @@ public static class TelegramFormat
         return o.Count == 0 ? [""] : o;
     }
 
+    /// <summary>The text cut in pieces of at most `limit`, every character of it and nothing added: for what the user approves.</summary>
+    public static List<string> Pieces(string text, int limit = Limit)
+    {
+        var o = new List<string>();
+        int from = 0;
+        while (text.Length - from > limit)
+        {
+            int n = limit;
+            if (char.IsHighSurrogate(text[from + n - 1])) n--;
+            o.Add(text.Substring(from, n));
+            from += n;
+        }
+        o.Add(text[from..]);
+        return o;
+    }
+
     public static string Escape(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
     /// <summary>Markdown to Telegram's HTML: code blocks, inline code, bold, italic, links, headings as bold, tables as aligned

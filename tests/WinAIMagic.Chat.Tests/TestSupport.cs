@@ -37,6 +37,8 @@ public abstract class ChatTest : IDisposable
         DeveloperTools.MissingOverride = [];
         CommandRunner.ShellOverride = null;
         WebTools.Http = new HttpClient(new FakeWeb());
+        // the names of the tests are on the internet, without asking a name server
+        OwnNetwork.Lookup = (name, _) => Task.FromResult<System.Net.IPAddress[]>(name.EndsWith(".example", StringComparison.Ordinal) ? [System.Net.IPAddress.Parse("203.0.113.5")] : []);
         SearchRoute.Shared = new SearchRoute(0);
     }
 

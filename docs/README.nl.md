@@ -74,7 +74,8 @@ Gemeten met **Vergelijken** in de app. De eerste pc is een mini-pc met een lapto
 
 - **Een klein model maakt fouten.** Ling is snel en handig voor teksten en eenvoudige vragen, maar controleer feiten.
 - **Wat gaat er naar buiten:** zoekopdrachten als je web zoeken aanzet, modeldownloads, en diensten die je zelf koppelt. Er is geen telemetrie.
-- **Nog niet door ons getest:** het nieuwste NVIDIA-pakket (1.14.54) op een NVIDIA-kaart, AMD-kaarten, en de echte modellen Mistral 5 en Glimmer. Welke pc die aankan, is berekend.
+- **Delen staat uit** tot jij het aanzet. Het gaat onversleuteld over je eigen netwerk, dus gebruik het op een netwerk dat je vertrouwt. Wat een collega in de gedeelde chat vraagt, kan geen webadressen op je pc of in je eigen netwerk openen. Commando's in een map die je deelt, kunnen wel bij je netwerk.
+- **Nog niet door ons getest:** het nieuwste NVIDIA-pakket (van 1.14.54, ook in 1.14.56) op een NVIDIA-kaart, AMD-kaarten, en de echte modellen Mistral 5 en Glimmer. Welke pc die aankan, is berekend.
 - **De setup** is niet ondertekend en nog niet getest op een schone pc. De cluster is alleen getest met een helper op dezelfde pc.
 - API-sleutels zijn versleuteld voor je Windows-account: op een andere pc vul je ze opnieuw in.
 - Het scherm **Systeem** laat zien wat je pc nog nodig heeft, zoals een groter wisselbestand.

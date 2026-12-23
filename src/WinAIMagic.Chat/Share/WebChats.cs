@@ -400,7 +400,7 @@ public sealed partial class ShareServer
         if (v.Approval is { } a)
             state["approval"] = new JsonObject
             {
-                ["id"] = a.Id.ToString(), ["title"] = a.Title, ["detail"] = TextLimit.Prefix(a.Detail, 6000), ["warnings"] = new JsonArray([.. a.Warnings.Select(w => (JsonNode)w)]),
+                ["id"] = a.Id.ToString(), ["title"] = a.Title, ["detail"] = a.Detail, ["warnings"] = new JsonArray([.. a.Warnings.Select(w => (JsonNode)w)]),
                 ["admin"] = a.Admin, ["everyTime"] = a.EveryTime,
             };
         return state;

@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using WinAIMagic.Core.Support;
 using static WinAIMagic.Core.Support.Lang;
@@ -251,6 +252,7 @@ public sealed partial class ShareServer : IDisposable
             await c.ErrorAsync(401, L("Toegangscode ontbreekt of klopt niet."), "invalid_api_key").ConfigureAwait(false);
             return;
         }
+        c.Admit();
         if (!await ReadBody(c).ConfigureAwait(false)) return;
         Interlocked.Increment(ref requests);
         // the chat page says which browser it is; a program (VS Code) is known by its address
@@ -264,9 +266,9 @@ public sealed partial class ShareServer : IDisposable
     }
 
     /// <summary>The body, for a sender that may be answered; false when it was not right and the answer has gone out.</summary>
-    private static async Task<bool> ReadBody(ShareConnection c, int max = ShareConnection.MaxBody)
+    private static async Task<bool> ReadBody(ShareConnection c, int max = ShareConnection.MaxBody, TimeSpan? time = null)
     {
-        int status = await c.ReadBodyAsync(max).ConfigureAwait(false);
+        int status = await c.ReadBodyAsync(max, time).ConfigureAwait(false);
         if (status > 0) await c.ErrorAsync(status, status == 413 ? L("Dit is te groot.") : L("Dit verzoek is niet compleet.")).ConfigureAwait(false);
         return status == 0;
     }
@@ -283,6 +285,12 @@ public sealed partial class ShareServer : IDisposable
     {
         var r = c.Request;
         if (r.Method != (writes ? "POST" : "GET")) { await c.ErrorAsync(405, L("Onbekend verzoek.")).ConfigureAwait(false); return; }
+        // the engine fetches a picture by its address itself, from this PC (the second one also from an address in the own network)
+        if (writes && !BringsItsOwnPictures(r.Body))
+        {
+            await c.ErrorAsync(400, L("Stuur een afbeelding, video of geluid mee in het verzoek zelf (data:…;base64), niet als adres: de pc haalt niets op voor een ander."), "invalid_request_error").ConfigureAwait(false);
+            return;
+        }
         var began = System.Diagnostics.Stopwatch.StartNew();
         c.WatchForLeaving();
         Interlocked.Increment(ref proxied);
@@ -327,6 +335,42 @@ public sealed partial class ShareServer : IDisposable
         }
     }
 
+    /// <summary>No picture, video or sound that is named by an address (http, file): all are in the request itself. False also for what is
+    /// no JSON.</summary>
+    internal static bool BringsItsOwnPictures(byte[] body)
+    {
+        try
+        {
+            var reader = new Utf8JsonReader(body, new JsonReaderOptions { MaxDepth = 1000 });
+            string? name = null;
+            int inside = -1;   // the depth of the image_url (or the like) being read
+            while (reader.Read())
+            {
+                switch (reader.TokenType)
+                {
+                    case JsonTokenType.PropertyName:
+                        name = reader.GetString();
+                        continue;
+                    case JsonTokenType.StartObject or JsonTokenType.StartArray:
+                        if (inside < 0 && IsMedia(name)) inside = reader.CurrentDepth;
+                        break;
+                    case JsonTokenType.EndObject or JsonTokenType.EndArray:
+                        if (inside == reader.CurrentDepth) inside = -1;
+                        break;
+                    case JsonTokenType.String when IsMedia(name) || (inside >= 0 && name is ("url" or "data")):
+                        var s = reader.GetString()!.TrimStart();
+                        if (s.StartsWith("http", StringComparison.OrdinalIgnoreCase) || s.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) return false;
+                        break;
+                }
+                name = null;
+            }
+            return true;
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { return false; }
+    }
+
+    private static bool IsMedia(string? name) => name is "image_url" or "video_url" or "audio_url" or "input_image" or "input_video" or "input_audio";
+
     /// <summary>Sends the engine's answer on as it comes (an answer streams word by word); a client that goes away stops the engine. The
     /// status, or 0 when the client left.</summary>
     internal async Task<int> ForwardAsync(HttpRequestMessage ask, ShareConnection c)
@@ -364,7 +408,7 @@ public sealed partial class ShareServer : IDisposable
         var hash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(text[start..end].Replace("\r\n", "\n"))));
         return new Dictionary<string, string>
         {
-            ["Content-Type"] = "text/html; charset=utf-8", ["Cache-Control"] = "no-cache", ["Referrer-Policy"] = "no-referrer",
+            ["Content-Type"] = "text/html; charset=utf-8", ["Cache-Control"] = "no-cache", ["Referrer-Policy"] = "no-referrer", ["X-Frame-Options"] = "DENY",
             ["Content-Security-Policy"] = $"default-src 'none'; script-src 'sha256-{hash}'; style-src 'unsafe-inline'; img-src 'self' data: blob:; "
                 + "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
         };

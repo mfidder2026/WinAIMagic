@@ -308,11 +308,12 @@ public sealed class TelegramBridge
         if (target is not { } to) return;
         var name = c?.DisplayTitle ?? "";
         var lines = new List<string> { isTask ? L($"Taak '{name}' vraagt toestemming:") : L("Toestemming nodig:"), a.Title };
-        if (a.Detail.Length > 0) lines.Add(TextLimit.Prefix(a.Detail, 1500));
+        if (a.Detail.Length > 0) lines.Add(a.Detail);
         lines.AddRange(a.Warnings.Select(w => "⚠️ " + w));
-        foreach (var step in a.Steps.Take(10)) lines.Add("• " + step.Title + (step.Admin ? " (" + L("beheerder") + ")" : ""));
-        var text = string.Join("\n", lines);
-        _ = SendCard(bot, to, a, name, text);
+        foreach (var step in a.Steps) lines.Add("• " + step.Title + (step.Admin ? " (" + L("beheerder") + ")" : ""));
+        // The yes is for all of it, so all of it is shown: in more messages when it is long, the buttons under the last. (Only the first
+        // 1500 characters were, without a word: the rest of a command ran unseen.)
+        _ = SendCard(bot, to, a, name, TelegramFormat.Pieces(string.Join("\n", lines), TelegramFormat.Limit - 200));
         if (!isTask)
         {
             // as with a task: no answer within a day is a no
@@ -323,11 +324,21 @@ public sealed class TelegramBridge
         }
     }
 
-    private async Task SendCard(TelegramBot bot, long to, Approval a, string name, string text)
+    /// <summary>The longest question is this many messages; a longer one is answered on the PC.</summary>
+    private const int MostParts = 6;
+
+    private async Task SendCard(TelegramBot bot, long to, Approval a, string name, List<string> parts)
     {
-        if (a.Admin)
+        bool tooLong = parts.Count > MostParts;
+        if (tooLong) parts = [parts[0]];
+        var text = parts[^1];
+        // a part that did not arrive: then no buttons either
+        foreach (var part in parts.SkipLast(1))
+            if (await TrySend(() => bot.Send(to, part)) == null) return;
+        if (a.Admin || tooLong)
         {
-            await Try(() => bot.Send(to, text + "\n\n" + L("Dit vraagt beheerdersrechten; keur het goed op de pc.")));
+            await Try(() => bot.Send(to, text + "\n\n" + (tooLong ? L("Dit is te lang om hier te tonen; bekijk het en keur het goed op de pc.")
+                : L("Dit vraagt beheerdersrechten; keur het goed op de pc."))));
             AdminNotice?.Invoke(L($"Goedkeuring nodig: {name}"), a.Title, a.Conversation);
             return;
         }

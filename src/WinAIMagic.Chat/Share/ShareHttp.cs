@@ -75,6 +75,7 @@ public sealed class ShareRequest
             var value = line[(colon + 1)..].Trim();
             // two lengths that differ: nobody knows where the body ends
             if (name == "content-length" && headers.TryGetValue(name, out var before) && before != value) return null;
+            if (name == "content-length" && !long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out _)) return null;
             headers[name] = headers.TryGetValue(name, out var old) && name != "content-length" ? old + ", " + value : value;
         }
         return new ShareRequest { Method = first[0], Target = first[1], Headers = headers, Old = first[2] == "HTTP/1.0" };
@@ -117,6 +118,9 @@ public sealed class ShareConnection : IDisposable
     public ShareRequest Request { get; private set; } = null!;
     /// <summary>The other side left before its answer was complete (WatchForLeaving).</summary>
     public CancellationToken Gone => gone.Token;
+    /// <summary>It showed the right code or key: it no longer takes one of the places for strangers.</summary>
+    public void Admit() => Admitted?.Invoke();
+    internal Action? Admitted { get; set; }
     /// <summary>The first line of an answer is on its way.</summary>
     public bool Answered { get; private set; }
 
@@ -178,10 +182,10 @@ public sealed class ShareConnection : IDisposable
     }
 
     /// <summary>Reads the body into the request. 0 when it is there, else the status to answer with; -1 when the other side left.</summary>
-    public async Task<int> ReadBodyAsync(int max = MaxBody)
+    public async Task<int> ReadBodyAsync(int max = MaxBody, TimeSpan? time = null)
     {
         var r = Request;
-        using var limit = new CancellationTokenSource(BodyTime);
+        using var limit = new CancellationTokenSource(time ?? BodyTime);
         try
         {
             var length = r.Header("content-length");
@@ -419,12 +423,15 @@ public sealed class ShareConnection : IDisposable
 public sealed class ShareListener : IDisposable
 {
     public const int MaxConnections = 256, MaxPerAddress = 64;
+    /// <summary>Of those, how many may be from senders that did not show the code or a key (yet): there is always room for who did.</summary>
+    public const int MaxStrangers = 200, MaxStrangersPerAddress = 40;
 
     private readonly Socket socket;
     private readonly Func<ShareConnection, Task> handle;
     private readonly CancellationTokenSource stopping = new();
     private readonly ConcurrentDictionary<ShareConnection, byte> open = new();
     private readonly Dictionary<string, int> perAddress = [];
+    private readonly Dictionary<ShareConnection, string> strangers = [];
 
     /// <summary>The port it listens on (the one asked for, or a free one for 0).</summary>
     public int Port { get; }
@@ -477,6 +484,9 @@ public sealed class ShareListener : IDisposable
         {
             int here = perAddress.GetValueOrDefault(c.Client);
             if (open.Count >= MaxConnections || here >= MaxPerAddress || stopping.IsCancellationRequested) return false;
+            if (strangers.Count >= MaxStrangers || strangers.Values.Count(x => x == c.Client) >= MaxStrangersPerAddress) return false;
+            strangers[c] = c.Client;
+            c.Admitted = () => { lock (perAddress) strangers.Remove(c); };
             perAddress[c.Client] = here + 1;
             open[c] = 0;
             return true;
@@ -488,6 +498,7 @@ public sealed class ShareListener : IDisposable
         lock (perAddress)
         {
             open.TryRemove(c, out _);
+            strangers.Remove(c);
             if (perAddress.GetValueOrDefault(c.Client) is > 1 and var n) perAddress[c.Client] = n - 1;
             else perAddress.Remove(c.Client);
         }
