@@ -1,0 +1,42 @@
+[
+  {
+    "id": "4C6D4E15-F451-441B-962D-A37E61C524C7",
+    "modelID": "qwen4-35b-a3b-q4",
+    "modelName": "Qwen4-35B-A3B Q4",
+    "date": "2026-12-23T13:06:24.7934534+01:00",
+    "loadSeconds": 17.1964554,
+    "promptTPS": 29.185905029819775,
+    "promptTokens": 3867,
+    "decodeTPS": 7.891877165333797,
+    "decodeTokens": 300,
+    "ssdMBs": 46.60248239660299,
+    "vramGB": 0.287780864,
+    "ramGB": 33.483067392,
+    "cpuMoELayers": 41,
+    "expertCacheGB": 0,
+    "skipExperts": "off",
+    "imageSeconds": null,
+    "imageSize": null,
+    "otherGPU": 0
+  },
+  {
+    "id": "3B89D3FD-43D1-4052-8C82-5890A4FAAA1D",
+    "modelID": "ling-3.0-tiny-q4",
+    "modelName": "Ling-3.0-tiny Q4",
+    "date": "2026-12-23T13:07:36.2855274+01:00",
+    "loadSeconds": 8.0821709,
+    "promptTPS": 100.63177731239058,
+    "promptTokens": 4422,
+    "decodeTPS": 27.667088859656978,
+    "decodeTokens": 300,
+    "ssdMBs": 47.40599944768085,
+    "vramGB": 0.287772672,
+    "ramGB": 16.380710912,
+    "cpuMoELayers": 24,
+    "expertCacheGB": 0,
+    "skipExperts": "off",
+    "imageSeconds": null,
+    "imageSize": null,
+    "otherGPU": 0
+  }
+]
