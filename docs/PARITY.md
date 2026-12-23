@@ -90,6 +90,8 @@ Four commits. The development PC has no video card of its own and 31 GB of RAM, 
 
 **Not needed:** Splash's arguments and texts, `tools/model_compare.py` (it reads the command lines of the Mac app), the Mac's releases, and `ca0b606` (twelve models compared on the Mac, nothing in the app: there Nano was the best new choice, and Flash in 2 bits answered no better and three to four times slower; not measured on a PC).
 
+Released as WinAIMagic 1.14.54 (2026-12-23) with a new NVIDIA pack (sha256 `cac64cc2…`): the second engine's CUDA build changed, so every NVIDIA PC downloads it again. It carries 1.14.44 and 1.14.51 too, which were never published. WinAIMagic Portable was started and listed the new models, and its processor and Vulkan engines ran the miniature model; the setup was not installed.
+
 ### Up to `4ddaf31` (Mac 1.14.23 to 1.14.51): the Studio, sharing, a fence around commands, search and memory
 
 59 changes and 28 release commits. Per subject, with the Mac commits it comes from. What was run is what ran on the development PC (no NVIDIA card); a stand-in is a scripted model.
