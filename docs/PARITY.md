@@ -89,7 +89,7 @@ Only the security parts of that commit, on the owner's request (2026-12-23). The
 
 **Run here:** the tests with a real WebView2, and a server on 127.0.0.1 that plays both the internet and the own network: a redirect, a frame, a picture, a script's request and a socket got nowhere. With the check taken out those tests fail. Not run: a colleague on another PC, a PC behind a company's proxy, real Telegram, a real connector.
 
-Released as WinAIMagic 1.14.56 (2026-12-23), the same number as the Mac's release of that day, with 1.14.54's NVIDIA pack byte for byte (sha256 `cac64cc2…`): no engine changed.
+Released as WinAIMagic 1.14.56 (2026-12-23), the same number as the Mac's release of that day, with 1.14.54's NVIDIA pack byte for byte (sha256 `cac64cc2…`): no engine changed. Commands off in the shared chat was released as WinAIMagic 1.14.57 the same day, with that same NVIDIA pack; the release 1.14.56 is gone from GitHub, its tag stays.
 
 ### Up to `fcf0c5b` (Mac 1.14.52 to 1.14.54): Mistral 5 and Glimmer 1.5
 
