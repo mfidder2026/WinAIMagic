@@ -66,9 +66,9 @@ The questions as they were asked:
 
 ## Taken over since the first port
 
-### From `747fa95` (a Mac branch, not on its `main` yet): the shared chat stays out of the own network
+### From `747fa95` (in Mac 1.14.56): the shared chat stays out of the own network
 
-Only the security parts of that commit, on the owner's request (2026-12-23). The marker above stays at `ca0b606`: `295a304` and `08a2050` (Mac 1.14.55) and the rest of `747fa95` (long command output, large files, speed, texts) still have to be looked at.
+Only the security parts of that commit, on the owner's request (2026-12-23). The marker above stays at `ca0b606`: `295a304` and `08a2050` (Mac 1.14.55), `2f62e3a` (the chat stands still) and `8e7a8f3` (Mac 1.14.56), and the rest of `747fa95` (drafts, questions before losing work, long command output, large files, speed, texts) still have to be looked at.
 
 **The leak.** In a conversation from the shared chat page the model could open any address that this PC can: its own ports, the router, a NAS. Closed for fetch_url and for the browser, also by a redirect, a name that points into the network, or a page that asks for it itself.
 
@@ -89,7 +89,7 @@ Only the security parts of that commit, on the owner's request (2026-12-23). The
 
 **Run here:** the tests with a real WebView2, and a server on 127.0.0.1 that plays both the internet and the own network: a redirect, a frame, a picture, a script's request and a socket got nowhere. With the check taken out those tests fail. Not run: a colleague on another PC, a PC behind a company's proxy, real Telegram, a real connector.
 
-Released as WinAIMagic 1.14.56 (2026-12-23), the next number after the Mac's 1.14.55, with 1.14.54's NVIDIA pack byte for byte (sha256 `cac64cc2…`): no engine changed.
+Released as WinAIMagic 1.14.56 (2026-12-23), the same number as the Mac's release of that day, with 1.14.54's NVIDIA pack byte for byte (sha256 `cac64cc2…`): no engine changed.
 
 ### Up to `fcf0c5b` (Mac 1.14.52 to 1.14.54): Mistral 5 and Glimmer 1.5
 
