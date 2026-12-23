@@ -1,6 +1,6 @@
-# Parity with MacAIMagic 1.14.51 (WinAIMagic 1.14.51)
+# Parity with MacAIMagic 1.14.54 (WinAIMagic 1.14.54)
 
-How this version relates to MacAIMagic at commit `4ddaf31`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
+How this version relates to MacAIMagic at commit `ca0b606`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
 
 ## Questions for the Mac
 
@@ -65,6 +65,30 @@ The questions as they were asked:
 | `Support/SuperVoice`, `Views/SuperVoiceViews` | none | Waits until the owner has heard it on the Mac |
 
 ## Taken over since the first port
+
+### Up to `fcf0c5b` (Mac 1.14.52 to 1.14.54): Mistral 5 and Glimmer 1.5
+
+Four commits. The development PC has no video card of its own and 31 GB of RAM, and none of these models was downloaded or loaded here.
+
+**Mistral 5** (`fcf0c5b`), adapted:
+
+- **The second engine gets patch 0004**, the Mac's as it is (upstream's `nemochonk`, its MTP and its image reader), and the Mac's one-line change to 0002. Built for cpu, vulkan and cuda.
+- **Other files than the Mac's, chosen for VRAM + RAM.** The Mac's Nano keeps everything but the experts in 16 bits (10.1 GB of dense weights, which belong on the card). Here **Nano Q4** (unsloth UD-Q4_K_XL, 53.4 GB) has the same 47.9 GB of experts with 5.4 GB of dense weights; **Nano Compact** (UD-IQ2_XXS, 26.7 GB) is for 32 GB of RAM. **Flash Compact** is the Mac's file. Nano's image file is ggml-org's Q8_0 (1.8 GB), from the maker whose Flash file the Mac uses. All pinned at one commit; `check_catalog.py`: 79 of 79 right.
+- **Plans computed**, VRAM/RAM in GB. Nano Q4 fits on 16/64, 8/64 and 0/64 and streams on 16/32. Nano Compact fits on 16/32 and 8/32, and streams on 0/32 (1 GB short) and 8/16. Flash fits on 24/128 and 16/128 and streams with 64 GB or less.
+- **No MTP.** It is not measured on a PC, and its 3.5 GB file would lie on the card without the planner counting it. ngram-mod runs alone.
+- The licence (Mistral 5 Ecosystem Open-Weight License) is shown before the download.
+
+**Glimmer 1.5** (`4642b93`, `1e01205`), in part: only the Q4, on the second engine, for text. It is dense, so it is for a card of 24 GB (whole, 64K, computed); a 16 GB card holds 44 of its 52 layers and gets 8K. Left out: BF16 (56 GB dense: no ordinary card holds it), its images (they need upstream's PR 35153), its draft (drafts slowed Dutch down here before, and this one is not measured), and everything about Splash.
+
+**Thinking** (`fdcf9cf`, `fcf0c5b`), taken over: both families get only the efforts their template knows, and thinking off is a short thought (low, at most 256 tokens), in the chat, summaries, lessons, Documents and image descriptions. `ChatClient.ThinksAlways` knows them by the model's id, for Documents and images. That a budget of 0 goes wrong is the Mac's measurement.
+
+**Run here:**
+
+- The patch, on a miniature model made for it: Nano's own header, tokenizer and template, 8 layers, small dimensions, random weights. On the processor and on Vulkan (the AMD chip) it loaded, read 3,154 tokens (past the 2,048 where its index starts to choose), wrote, went on from its cache, and worked with the 8-bit cache, with experts in RAM, with the expert cache and with an MTP draft. Its template took low, high and max and refused medium. This says nothing about answers or speed.
+- The engine before and after, on the processor, temperature 0, two prompts of 150 tokens: Ling-3.0-tiny and Qwen4-35B-A3B Q4 wrote exactly the same text.
+- Not run: a real Mistral 5 or Glimmer, an image with either, the CUDA build on an NVIDIA card.
+
+**Not needed:** Splash's arguments and texts, `tools/model_compare.py` (it reads the command lines of the Mac app), the Mac's releases, and `ca0b606` (twelve models compared on the Mac, nothing in the app: there Nano was the best new choice, and Flash in 2 bits answered no better and three to four times slower; not measured on a PC).
 
 ### Up to `4ddaf31` (Mac 1.14.23 to 1.14.51): the Studio, sharing, a fence around commands, search and memory
 

@@ -69,7 +69,7 @@ index 31200d0..31217a5 100644
      // the experts of host-resident layers may be read from the MoE cache (see llama_moe_cache::build_lookup)
      const llama_moe_cache_lookup cache = moe_cache == nullptr ? llama_moe_cache_lookup{} :
          moe_cache->build_lookup(*this, { il, up_exps, gate_exps, down_exps, gate_up_exps, weight_before_ffn }, selected_experts);
-@@ -2774,6 +2777,40 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+@@ -2774,6 +2777,41 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
      return moe_out;
  }
  
@@ -81,7 +81,8 @@ index 31200d0..31217a5 100644
 +        return;
 +    }
 +    const llama_moe_cache::router * next = moe_cache->get_next_router(il, cur->ne[1]);
-+    if (next == nullptr) {
++    // NemoChonk hands its experts a smaller (latent) input than its routers read: nothing to guess from
++    if (next == nullptr || next->gate_inp->ne[0] != cur->ne[0]) {
 +        moe_cache->set_guess(il, nullptr);
 +        return;
 +    }

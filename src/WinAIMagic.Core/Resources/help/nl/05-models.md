@@ -18,6 +18,12 @@ Een groot model hoeft hier niet helemaal in het geheugen te passen. Elke kaart z
 
 **Qwen4-35B-A3B** is er in twee maten: de **Q4** en de kleinere **IQ4_XS**, die bijna even goed antwoordt. De kleinere is er voor een pc met weinig geheugen: zonder videokaart en met 32 GB RAM past hij met een lang gesprek (65.536 tokens) helemaal in het geheugen, de Q4 daar alleen met een kort (8.192). Met een kaart van 8 GB en 24 GB RAM past hij ook, en streamt de Q4 van de SSD. Dit is berekend, niet gemeten. Heb je meer geheugen, kies dan de Q4.
 
+**Mistral 5** (Mistral, december 2026) is er in drie maten, allemaal voorlopige versies van Mistral die ook afbeeldingen lezen. **Mistral-5-Nano Q4** (53 GB) past vanaf 64 GB RAM. **Mistral-5-Nano Compact** is hetzelfde model met kleinere experts (27 GB) en past met 32 GB RAM en een videokaart. **Mistral-5-Flash Compact** is veel groter (118 GB) en past vanaf 128 GB RAM; op minder streamt het van de SSD. Mistral 5 kan niet zonder nadenken: met **nadenken uit** denkt het kort na en antwoordt dan. **Normaal** en **Hoog** zijn voor dit model hetzelfde.
+
+**Muse-Glimmer-1.5-30B Q4** (Meta, december 2026) gebruikt al zijn gewichten bij elk woord en is daarom vooral iets voor een videokaart van 24 GB of meer. Op een kleinere kaart rekent een deel op de processor, met een kort gesprek (8.192 tokens). Het leest hier alleen tekst. Ook Glimmer denkt met **nadenken uit** nog kort na.
+
+Wat past is voor deze modellen berekend, niet gemeten.
+
 ## Twee engines
 De **hoofdengine** verdeelt een groot model over VRAM, RAM en SSD. De **tweede engine** draait kleinere modellen, het snelle model en de beperkte modus op een pc met weinig VRAM.
 

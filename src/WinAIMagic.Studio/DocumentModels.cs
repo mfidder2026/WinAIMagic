@@ -310,6 +310,12 @@ public static class LocalModel
             // the budget too when it is off: GLM's template ignores enable_thinking and always opens with <think>
             ["thinking_budget_tokens"] = thinking,
         };
+        // Glimmer and Mistral 5 have no off and think briefly; Mistral 5's template stops on medium, so both get an effort they know
+        if (ChatClient.ThinksAlways(model) is { } family)
+        {
+            if (thinking == 0) ChatClient.NoThinking(body, family);
+            else body["chat_template_kwargs"]!["reasoning_effort"] = "low";
+        }
         if (thinking > 0) body["reasoning_budget_message"] = "\n\n" + L("Genoeg nagedacht; nu schrijf ik het antwoord.") + "\n";
         var key = Settings.Shared.ApiKey;
         return Task.Run(() => Stream(url, body, key, context, onText, ct), ct);

@@ -180,6 +180,10 @@ Beside what it holds of its own, the engine reads the model files from disk; 512
 | Qwen3.6-35B-A3B Heretic Q4 (Qwen3.6 without refusals) | 21 GB | Qwen community licence, shown before download |
 | Qwen4-35B-A3B Q4 | 36 GB (25 GB in memory) | Apache 2.0 |
 | Qwen4-35B-A3B IQ4_XS (the same model, smaller, for a PC with little memory) | 32 GB (21 GB in memory) | Apache 2.0 |
+| Muse-Glimmer-1.5-30B Q4 (Meta, text only here, for a 24 GB card) | 16 GB | Apache 2.0 |
+| Mistral-5-Nano Compact (95B, experts 2 bit) | 27 GB | Mistral 5 Ecosystem Open-Weight License, shown before download |
+| Mistral-5-Nano Q4 (95B, the experts as Mistral released them) | 53 GB | Mistral 5 Ecosystem Open-Weight License, shown before download |
+| Mistral-5-Flash Compact (422B, experts 2 bit) | 125 GB (118 GB in memory) | Mistral 5 Ecosystem Open-Weight License, shown before download |
 | Qwen3-Coder-Next Q4 (80B, made for programming with tools, does not think) | 48 GB | Apache 2.0 |
 | GLM-5.3-Flash Compact 24 | 95 GB | MIT |
 | MiniMax-M3.1-Flash Compact | 93 GB | MiniMax community licence, shown before download |
@@ -190,7 +194,7 @@ Beside what it holds of its own, the engine reads the model files from disk; 512
 | DeepSeek-V4.1-Flash-1214 Compact (after DeepSeek's December 2026 update) | 233 GB | MIT |
 | DeepSeek-V4.1-Flash Q4 | 459 GB | MIT |
 
-Read the model licences before using a model commercially. Only Ling, Ministral, Inkling-2-Mini, Qwen3.6 and GLM-5.3-Flash Compact 24 have been run on the test PC so far, and Qwen4-35B-A3B on the processor of a PC without an NVIDIA card.
+Read the model licences before using a model commercially. Only Ling, Ministral, Inkling-2-Mini, Qwen3.6 and GLM-5.3-Flash Compact 24 have been run on the test PC so far, and Qwen4-35B-A3B on the processor of a PC without an NVIDIA card. Mistral 5 and Glimmer have not been loaded on a PC yet: what fits is computed, and the engine's part for Mistral 5 was run here only on a miniature model with random weights.
 
 ## Studio: a team of agents
 

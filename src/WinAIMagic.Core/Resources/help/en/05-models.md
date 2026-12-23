@@ -18,6 +18,12 @@ A large model does not have to fit in memory entirely here. Each card says for t
 
 **Qwen4-35B-A3B** comes in two sizes: the **Q4** and the smaller **IQ4_XS**, which answers almost as well. The smaller one is for a PC with little memory: without a graphics card and with 32 GB of RAM it fits in memory with a long conversation (65,536 tokens), the Q4 there only with a short one (8,192). With an 8 GB card and 24 GB of RAM it fits too, while the Q4 streams from the SSD. This was computed, not measured. With more memory, choose the Q4.
 
+**Mistral 5** (Mistral, December 2026) comes in three sizes, all preview versions by Mistral that read images too. **Mistral-5-Nano Q4** (53 GB) fits from 64 GB of RAM. **Mistral-5-Nano Compact** is the same model with smaller experts (27 GB) and fits with 32 GB of RAM and a graphics card. **Mistral-5-Flash Compact** is far larger (118 GB) and fits from 128 GB of RAM; with less it streams from the SSD. Mistral 5 cannot do without thinking: with **thinking off** it thinks briefly and then answers. **Normal** and **High** are the same for this model.
+
+**Muse-Glimmer-1.5-30B Q4** (Meta, December 2026) uses all its weights for every word, so it is mainly for a graphics card with 24 GB or more. On a smaller card a part of it runs on the processor, with a short conversation (8,192 tokens). It reads text only here. Glimmer too still thinks briefly with **thinking off**.
+
+What fits is computed for these models, not measured.
+
 ## Two engines
 The **main engine** divides a large model over VRAM, RAM and SSD. The **second engine** runs smaller models, the fast model, and the limited mode on a PC with little VRAM.
 

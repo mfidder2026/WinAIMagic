@@ -90,6 +90,8 @@ public static class ImagePrompt
                 ["model"] = model, ["messages"] = messages.DeepClone(), ["stream"] = false, ["temperature"] = 0.3, ["max_tokens"] = 400,
                 ["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false }, ["thinking_budget_tokens"] = 0,
             };
+            // these two have no off (ChatClient.NoThinking); the others keep the plain 0
+            if (ChatClient.ThinksAlways(model) is { } family) ChatClient.NoThinking(body, family);
             // the last round, and the one after the app read the pages, may only answer
             if (round < MaxRounds && !forcedRead) body["tools"] = WebTools.Definitions;
             else body["tool_choice"] = "none";

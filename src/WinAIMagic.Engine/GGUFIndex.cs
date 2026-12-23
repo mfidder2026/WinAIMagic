@@ -72,7 +72,11 @@ public sealed class GGUFIndex
     /// bailingmoe3 (Ling 3.0): 18 of its 24 layers have linear attention with a fixed state, the other 6 compressed attention; measured on
     /// the 5060 Ti (8K, 16K, 32K and 64K use 6829, 6899, 7039 and 7319 MiB in 16 bits: 70 MiB per 8K).
     /// inkling2_loop (Inkling-2-Mini): 8 of its 24 layers have full attention, the others a sliding window of 1024 positions with a
-    /// fixed cache; measured on the 5060 Ti: 512 MiB for 16K positions in 16 bits.</summary>
+    /// fixed cache; measured on the 5060 Ti: 512 MiB for 16K positions in 16 bits.
+    /// muse-glimmer (Glimmer 1.5): 13 of its 52 layers have full attention, 2 KV heads of 128, the others a sliding window; worked out from
+    /// its header, not measured.
+    /// nemochonk (Mistral 5): 8 (Nano) or 12 (Flash) layers have attention, with one KV head of 256 and an index of 128; the Mac measured
+    /// 23,700 bytes per token for Nano with its MTP context, not measured here.</summary>
     public ulong KvBytesPerToken => Architecture switch
     {
         "deepseek41" or "deepseek4" => 5_600,
@@ -82,6 +86,8 @@ public sealed class GGUFIndex
         "mistral3" => 142_000,
         "bailingmoe3" => 9_000,
         "inkling2_loop" => 32_768,
+        "muse-glimmer" => 13_312,
+        "nemochonk" => 24_000,
         _ => 32_000,
     };
 
@@ -134,6 +140,13 @@ public sealed class GGUFIndex
             var shard = ReadShard(shards[i], sizes[i]);
             index.Tensors.AddRange(shard.Tensors);
             foreach (var (k, v) in shard.Metadata) index.Metadata.TryAdd(k, v);
+        }
+        // Mistral 5 Flash carries its MTP layer behind its own layers. The app runs it without, and the engine then skips that layer:
+        // it takes no memory
+        if (index.Architecture == "nemochonk" && index.Metadata.TryGetValue("nemochonk.nextn_predict_layers", out var e) && AsInt(e) is > 0 and var extra)
+        {
+            int first = index.LayerCount - extra;
+            index.Tensors.RemoveAll(t => (Layer(t.Name) ?? -1) >= first);
         }
         return index;
     }

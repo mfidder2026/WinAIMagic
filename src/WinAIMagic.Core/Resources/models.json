@@ -550,6 +550,93 @@
       "recommend": false
     },
     {
+      "id": "mistral-5-flash-compact",
+      "name": "Mistral-5-Flash Compact",
+      "family": "mistral5",
+      "summary": "422B MoE · 24B actief · experts 2 bit · 118 GB in het geheugen · nieuw, het grootste model van Mistral, voor een pc met 128 GB RAM en een videokaart · kijkt ook naar afbeeldingen",
+      "vision": "mistral-5-flash",
+      "files": [
+        {
+          "local": "mistral-5-flash-compact.gguf",
+          "size": 124725932032,
+          "sha256": "fa7304a0044a56d541bfe2a5164dc46fece6f37a3676a355621d52ef765dddae",
+          "url": "https://huggingface.co/magnitudedev/NemoChonk-Flash-422B-A24B-Preview-GGUF/resolve/10679fb44b8425ab3a9108fc17fd676f6a01fcd2/IQ2_XXS/NemoChonk-Flash-422B-A24B-Preview-IQ2_XXS.gguf"
+        }
+      ],
+      "mtp": "none",
+      "memory": 118184984576,
+      "dense": 13545488384,
+      "recommend": false,
+      "engine": "llama",
+      "license": "mistral-5"
+    },
+    {
+      "id": "mistral-5-nano-q4",
+      "name": "Mistral-5-Nano Q4",
+      "family": "mistral5",
+      "summary": "95B MoE · 7B actief · de experts zoals Mistral ze uitbracht (4 bit) · 53 GB in het geheugen · nieuw, sterk in programmeren en agentwerk, kijkt ook naar afbeeldingen",
+      "vision": "mistral-5-nano",
+      "files": [
+        {
+          "local": "mistral-5-nano-q4-00001-of-00002.gguf",
+          "size": 49524185280,
+          "sha256": "acaa1922b5c5ec587179a7781ae1d144a985b7929406e9a21c4d59dc0a594c8d",
+          "url": "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/230bd63684ec5070de38c6feecec8ce2767de429/UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf"
+        },
+        {
+          "local": "mistral-5-nano-q4-00002-of-00002.gguf",
+          "size": 3858659584,
+          "sha256": "c874ab8b2eac25887ac94889ef1bf966f91945e35f107f020d1f1b84b94ff5c4",
+          "url": "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/230bd63684ec5070de38c6feecec8ce2767de429/UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00002-of-00002.gguf"
+        }
+      ],
+      "mtp": "none",
+      "memory": 53363572640,
+      "dense": 5447843744,
+      "engine": "llama",
+      "license": "mistral-5",
+      "recommend": false
+    },
+    {
+      "id": "mistral-5-nano-compact",
+      "name": "Mistral-5-Nano Compact",
+      "family": "mistral5",
+      "summary": "95B MoE · 7B actief · experts 2 bit · 27 GB in het geheugen · hetzelfde model, kleiner, voor een pc met 32 GB RAM en een videokaart · kijkt ook naar afbeeldingen",
+      "vision": "mistral-5-nano",
+      "files": [
+        {
+          "local": "mistral-5-nano-compact.gguf",
+          "size": 26760020512,
+          "sha256": "72a642e0b534291b6af359d08813d31d674d33cd0c5312ee035c0dc081b55839",
+          "url": "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/230bd63684ec5070de38c6feecec8ce2767de429/NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf"
+        }
+      ],
+      "mtp": "none",
+      "memory": 26740748192,
+      "dense": 3437195168,
+      "engine": "llama",
+      "license": "mistral-5",
+      "recommend": false
+    },
+    {
+      "id": "muse-glimmer-1.5-30b-q4",
+      "name": "Muse-Glimmer-1.5-30B Q4",
+      "family": "glimmer",
+      "summary": "30B · alle gewichten actief · 4 bit, zo getraind door Meta · 16 GB in het geheugen · nieuw, sterk in programmeren en agentwerk, leest alleen tekst · voor een videokaart van 24 GB",
+      "files": [
+        {
+          "local": "muse-glimmer-1.5-30b-q4.gguf",
+          "size": 15686273440,
+          "sha256": "ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91",
+          "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF/resolve/916bf4e6737f6e99751310a7d4c569f21da516aa/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"
+        }
+      ],
+      "memory": 15673149440,
+      "dense": 15673149440,
+      "recommend": false,
+      "engine": "llama"
+    },
+    {
       "id": "inkling-2-mini-q4",
       "name": "Inkling-2-Mini Q4",
       "family": "inkling",
@@ -766,6 +853,20 @@
       "size": 639348160,
       "sha256": "3bff75ffeb2d6e0371ba7bd42e30d26a7d98aea681fa44b03b5a20891cfa2c5f",
       "url": "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/8078d149286eec7193795413b9e0643da6d11fa1/mmproj-F16.gguf"
+    },
+    {
+      "id": "mistral-5-nano",
+      "local": "mistral-5-nano-vision.gguf",
+      "size": 1827190752,
+      "sha256": "8684b6ce25ab0206fb4fdcf61d491ad9ae9d685c5f0282b580aee67778061345",
+      "url": "https://huggingface.co/ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/f3fb9c7ea5b4f026692ac12c81666e7692a6ed2b/mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf"
+    },
+    {
+      "id": "mistral-5-flash",
+      "local": "mistral-5-flash-vision.gguf",
+      "size": 1856446432,
+      "sha256": "69a40f5f796cc887cc50f19219398a8c3da85df95c0ba2a4fa501af3512e3b4b",
+      "url": "https://huggingface.co/ggml-org/NemoChonk-Flash-422B-A24B-Preview-GGUF/resolve/0ae3ff0111b4c61970dbc979d863cb626a465179/mmproj-NemoChonk-Flash-422B-A24B-Preview-Q8_0.gguf"
     }
   ]
 }

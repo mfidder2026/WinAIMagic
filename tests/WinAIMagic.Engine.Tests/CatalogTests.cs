@@ -82,6 +82,8 @@ public class GGUFIndexTests : EngineTest
     [InlineData("qwen4exp", 36000)]
     [InlineData("qwen35moe", 16000)]
     [InlineData("mistral3", 142000)]
+    [InlineData("nemochonk", 24000)]
+    [InlineData("muse-glimmer", 13312)]
     [InlineData("other", 32000)]
     public void KvCostPerArchitecture(string arch, int bytes) =>
         Assert.Equal((ulong)bytes, TestModels.Index(arch, 1, 1, 1).KvBytesPerToken);
@@ -123,15 +125,15 @@ public class CatalogTests : EngineTest
     [Fact]
     public void CatalogLoads()
     {
-        Assert.Equal(16, C.Models.Count);
+        Assert.Equal(20, C.Models.Count);
         foreach (var m in C.Models)
         {
             Assert.NotEmpty(m.Files);
             Assert.NotNull(m.Memory);
             if (m.Family != "minimax")
             {
-                // Ling and Qwen3-Coder-Next read text only: their makers publish no image part
-                if (m.Family != "ling" && m.Id != "qwen3-coder-next-q4") Assert.NotNull(C.VisionFor(m));
+                // Ling and Qwen3-Coder-Next read text only: their makers publish no image part. The second engine does not know Glimmer's
+                if (m.Family is not ("ling" or "glimmer") && m.Id != "qwen3-coder-next-q4") Assert.NotNull(C.VisionFor(m));
                 Assert.NotNull(m.Dense);
             }
             // llama.cpp finds the other shards from the first one's name: <prefix>-0000N-of-0000M.gguf
@@ -157,7 +159,7 @@ public class CatalogTests : EngineTest
     {
         foreach (var m in C.Models)
         {
-            Assert.True(new[] { "DeepSeek-V4.1-Flash", "GLM-5.3-Flash", "MiniMax-M3.1-Flash", "Qwen4-35B-A3B", "Qwen3.8-Flash-Next", "Qwen3.6-35B-A3B", "Ministral-3-8B", "Ling-3.0-tiny", "Inkling-2-Mini", "Qwen3-Coder-Next" }.Any(m.Name.StartsWith), m.Name);
+            Assert.True(new[] { "DeepSeek-V4.1-Flash", "GLM-5.3-Flash", "MiniMax-M3.1-Flash", "Qwen4-35B-A3B", "Qwen3.8-Flash-Next", "Qwen3.6-35B-A3B", "Ministral-3-8B", "Ling-3.0-tiny", "Inkling-2-Mini", "Qwen3-Coder-Next", "Mistral-5-Nano", "Mistral-5-Flash", "Muse-Glimmer-1.5-30B" }.Any(m.Name.StartsWith), m.Name);
             Assert.All(m.Files, f => Assert.StartsWith(m.Id, f.Local));
         }
     }

@@ -250,7 +250,10 @@ public class ThreeTierTests : EngineTest
         // Qwen4-35B-A3B (24.7 GB) too: its 11.5 GB of per-layer embeddings stay on the SSD
         Assert.Equal(MemoryPlanner.Fit.Fits, MemoryPlanner.FitFor(byId["qwen4-35b-a3b-q4"], small));
         Assert.Equal(MemoryPlanner.Fit.Fits, MemoryPlanner.FitFor(byId["qwen4-35b-a3b-iq4xs"], small));
-        foreach (var m in ModelCatalog.Shared.Models.Where(m => m.Id is not ("qwen3.6-35b-a3b-q4" or "qwen3.6-35b-a3b-heretic-q4" or "ministral-3-8b-q4" or "ling-3.0-tiny-q4" or "inkling-2-mini-q4" or "qwen4-35b-a3b-q4" or "qwen4-35b-a3b-iq4xs")))
+        // the smaller Mistral 5 Nano (27 GB) and Glimmer (16 GB, without experts)
+        Assert.Equal(MemoryPlanner.Fit.Fits, MemoryPlanner.FitFor(byId["mistral-5-nano-compact"], small));
+        Assert.Equal(MemoryPlanner.Fit.Fits, MemoryPlanner.FitFor(byId["muse-glimmer-1.5-30b-q4"], small));
+        foreach (var m in ModelCatalog.Shared.Models.Where(m => m.Id is not ("mistral-5-nano-compact" or "muse-glimmer-1.5-30b-q4" or "qwen3.6-35b-a3b-q4" or "qwen3.6-35b-a3b-heretic-q4" or "ministral-3-8b-q4" or "ling-3.0-tiny-q4" or "inkling-2-mini-q4" or "qwen4-35b-a3b-q4" or "qwen4-35b-a3b-iq4xs")))
             Assert.Equal(MemoryPlanner.Fit.Streams, MemoryPlanner.FitFor(m, small));
         Assert.Equal(MemoryPlanner.Fit.Fits, MemoryPlanner.FitFor(byId["deepseek-v4.1-flash-compact"], big));
         Assert.Equal(MemoryPlanner.Fit.Streams, MemoryPlanner.FitFor(byId["deepseek-v4.1-flash-q4"], big));

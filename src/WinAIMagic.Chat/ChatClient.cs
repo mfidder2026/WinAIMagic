@@ -115,16 +115,38 @@ public sealed class ChatClient(HttpClient? http = null)
     /// <summary>Qwen4 and later: a template of its own, with other thinking efforts than Qwen3.6 and Qwen3.8 (see TemplateKwargs).</summary>
     public bool IsQwen4 => IsQwen && ModelName.StartsWith("Qwen4", StringComparison.OrdinalIgnoreCase);
     public bool IsInkling => ActiveFamily == "inkling";
+    public bool IsGlimmer => ActiveFamily == "glimmer";
+    public bool IsMistral5 => ActiveFamily == "mistral5";
 
     /// <summary>Thinking off: a budget of 0 tokens stops it before it starts. Inkling-2-Mini cannot take that: with 0 it wrote its
     /// template's own tokens instead of an answer (measured on the 5060 Ti), and with thinking switched off in the template it still
     /// thinks. A small budget works: 60 tokens of thinking, then a correct answer.</summary>
     public const int InklingLeastThinking = 64;
 
-    /// <summary>What a request without thinking sends.</summary>
-    private void NoThinking(JsonObject body)
+    /// <summary>The short thought Glimmer and Mistral 5 get when thinking is off. Their templates know no off, and held to a budget of 0
+    /// they repeated themselves, skipped their tools or answered with the question itself (measured on the Mac, not here).</summary>
+    public const int GlimmerLeastThinking = 256;
+
+    /// <summary>The family of a catalog model whose template has no off, by its id (the documents and images know only that); else null.</summary>
+    public static string? ThinksAlways(string modelId) =>
+        modelId.StartsWith("muse-glimmer", StringComparison.Ordinal) ? "glimmer" : modelId.StartsWith("mistral-5", StringComparison.Ordinal) ? "mistral5" : null;
+
+    private void NoThinking(JsonObject body) => NoThinking(body, ActiveFamily);
+
+    /// <summary>What a request without thinking sends. Glimmer and Mistral 5 think briefly, at the effort the conversation already has
+    /// (the prompt stays the same), else at low; the answer keeps its own room.</summary>
+    public static void NoThinking(JsonObject body, string? family)
     {
-        if (!IsInkling)
+        if (family is "glimmer" or "mistral5")
+        {
+            if (body["chat_template_kwargs"] is not JsonObject kwargs) body["chat_template_kwargs"] = kwargs = new JsonObject();
+            kwargs["enable_thinking"] = true;
+            kwargs["reasoning_effort"] ??= "low";
+            body["thinking_budget_tokens"] = GlimmerLeastThinking;
+            if (body["max_tokens"] is JsonValue room && room.GetValue<int>() is > 0 and var tokens) body["max_tokens"] = tokens + GlimmerLeastThinking;
+            return;
+        }
+        if (family != "inkling")
         {
             body["thinking_budget_tokens"] = 0;
             return;
@@ -1104,7 +1126,7 @@ public sealed class ChatClient(HttpClient? http = null)
                 // "Reasoning Effort" from the start of the system prompt and the old thoughts, so the engine read the whole
                 // conversation again after every task (the Mac measured 52,232 tokens, 383 s). Thinking is stopped by the
                 // budget instead, which does not change the prompt.
-                ["chat_template_kwargs"] = TemplateKwargs(IsQwen, IsQwen4),
+                ["chat_template_kwargs"] = TemplateKwargs(IsQwen, IsQwen4, IsGlimmer, IsMistral5),
             };
             NoThinking(body);
             // the same tools as the conversation, so its start stays the same for the engine; it must only write here
@@ -1442,7 +1464,7 @@ public sealed class ChatClient(HttpClient? http = null)
                 ["temperature"] = 0.3,
                 ["max_tokens"] = SummaryTokens,
                 // as the conversation's requests: thinking is stopped by the budget, which leaves the prompt as it was
-                ["chat_template_kwargs"] = TemplateKwargs(IsQwen, IsQwen4),
+                ["chat_template_kwargs"] = TemplateKwargs(IsQwen, IsQwen4, IsGlimmer, IsMistral5),
             };
             NoThinking(body);
             var tools = RunTools();
@@ -1750,7 +1772,7 @@ public sealed class ChatClient(HttpClient? http = null)
     /// <summary>What the chat template is rendered with, the same for every request about a conversation (its answers and
     /// the lessons after them): these change the start of the prompt (DeepSeek writes "Reasoning Effort" into the system
     /// part and drops old thoughts without thinking), and then the engine reads the whole conversation again.</summary>
-    public static JsonObject TemplateKwargs(bool qwen = false, bool qwen4 = false)
+    public static JsonObject TemplateKwargs(bool qwen = false, bool qwen4 = false, bool glimmer = false, bool mistral5 = false)
     {
         var s = Settings.Shared;
         // Qwen's template knows low, medium, high/xhigh only: "max" (Maximaal) stopped every request with a template error
@@ -1758,7 +1780,11 @@ public sealed class ChatClient(HttpClient? http = null)
         // Qwen4's knows xhigh, high, low and off only, and stops on any other effort, and on an effort beside thinking off.
         // Its own default is high, which Gemiddeld becomes; Maximaal is its xhigh.
         if (qwen4) effort = !s.Thinking ? "off" : s.ReasoningEffort switch { "low" => "low", "max" => "xhigh", _ => "high" };
-        var kwargs = new JsonObject { ["enable_thinking"] = s.Thinking, ["reasoning_effort"] = effort };
+        // Glimmer's knows low, medium, high and xhigh, and stops on "max"; Mistral 5's low, high and max, and stops on "medium".
+        // Neither has an off: off is low (see NoThinking)
+        if (glimmer) effort = !s.Thinking ? "low" : effort == "max" ? "xhigh" : effort;
+        if (mistral5) effort = !s.Thinking ? "low" : effort == "medium" ? "high" : effort;
+        var kwargs = new JsonObject { ["enable_thinking"] = s.Thinking || glimmer || mistral5, ["reasoning_effort"] = effort };
         // the thinking of the steps since the last question goes back (reasoning_content), that of earlier questions not: Qwen3.8's
         // template keeps all of it by default, which made a conversation grow three times as fast on the Mac (2,217 against 729
         // tokens after three questions with Qwen3.8-Flash-Next). Qwen's card names this for agents.
@@ -1783,7 +1809,7 @@ public sealed class ChatClient(HttpClient? http = null)
             ["top_p"] = 1.0,
             ["max_tokens"] = MaxAnswerTokens,
             // enable_thinking is understood by both templates (DeepSeek maps it to thinking_mode)
-            ["chat_template_kwargs"] = TemplateKwargs(qwen, IsQwen4),
+            ["chat_template_kwargs"] = TemplateKwargs(qwen, IsQwen4, IsGlimmer, IsMistral5),
         };
         // Qwen's own settings (model cards of Qwen3.6 and Qwen3.8): with thinking top_p 0.95, top_k 20, min_p 0; without top_p 0.8,
         // top_k 20, min_p 0 (its presence penalty 1.5 is left out: the card warns it can mix languages). Otherwise the engine's
@@ -1793,6 +1819,19 @@ public sealed class ChatClient(HttpClient? http = null)
             body["top_p"] = s.Thinking ? 0.95 : 0.8;
             body["top_k"] = 20;
             body["min_p"] = 0.0;
+        }
+        // Meta's settings for Glimmer 1.5 (its model card)
+        if (IsGlimmer)
+        {
+            body["top_p"] = 0.95;
+            body["top_k"] = 64;
+            body["min_p"] = 0.0;
+        }
+        // Mistral's settings for Mistral 5 (its model card): top_p 1, min_p 0.005 and no top_k
+        if (IsMistral5)
+        {
+            body["top_k"] = 0;
+            body["min_p"] = 0.005;
         }
         // without a limit a model can keep doubting on a hard question and never get to its answer
         // off means off: GLM's template ignores enable_thinking and always opens with <think>

@@ -4,6 +4,7 @@
 # split Engram) and 0002 (expert streaming: the Mac's rebase on 2cbe0ec, its guessed read-ahead kept on top of upstream's new
 # lookup, with the Windows prefetch that was 0003). The Ctrl-Break handler that was 0004 is upstream's own now. 0003 is now Qwen4
 # (Qwen4-35B-A3B): the engine part of upstream 74e7f4465, which b12828 does not have; drop it when the engine moves past that commit.
+# 0004 is Mistral 5 (nemochonk), the Mac's patch as it is: upstream #35028, #35052 and #35206; drop it when the engine moves past those.
 set -e
 COMMIT=2881150433e320c3167fd54745d37b993863da2c
 BUILD=12828
