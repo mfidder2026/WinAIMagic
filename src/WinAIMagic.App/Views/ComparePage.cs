@@ -38,7 +38,10 @@ public sealed class ComparePage : IPage
     {
         this.app = app;
         start = Ui.Btn(L("Start meting"), Run, Glyph.Play, Theme.Violet);
-        clear = Ui.Btn(L("Wis resultaten"), () => app.Host.Bench.Clear(), Glyph.Trash);
+        clear = Ui.Btn(L("Wis resultaten"), async () =>
+        {
+            if (await Ui.Ask(app, L("Alle metingen wissen?"), L("Dit kun je niet ongedaan maken."), L("Wis resultaten"), danger: true) == ContentDialogResult.Primary) app.Host.Bench.Clear();
+        }, Glyph.Trash);
         export = Ui.Btn(L("Exporteer meting"), () => _ = ChooseExport(), Glyph.Up);
         export.Tip(L("Eén bestand met hardware, profiel en resultaten, zonder persoonlijke gegevens. Niets gaat vanzelf naar buiten."));
         // a form on GitHub where colleagues drop that file: laptops without a large card are the ones we cannot measure ourselves

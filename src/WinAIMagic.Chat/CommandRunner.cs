@@ -15,11 +15,54 @@ internal sealed record CommandOwner(Guid? Conversation, bool Studio)
     public static CommandOwner Current => new(ChatClient.RunConversation, ChatClient.RunStudio != null);
 }
 
+/// <summary>What a command writes: its start and its end stay, however much there is. A build says at its end what went wrong, and only the
+/// first 400 kB was kept.</summary>
+internal sealed class CommandOutput(int keep = 200_000)
+{
+    private readonly byte[] head = new byte[keep], tail = new byte[keep];
+    private int headLength, tailLength, tailAt;
+    private long dropped;
+
+    public void Add(ReadOnlySpan<byte> d)
+    {
+        int first = Math.Min(d.Length, keep - headLength);
+        d[..first].CopyTo(head.AsSpan(headLength));
+        headLength += first;
+        d = d[first..];
+        if (d.Length > keep) { dropped += d.Length - keep; d = d[^keep..]; }
+        dropped += Math.Max(0, tailLength + d.Length - keep);
+        tailLength = Math.Min(keep, tailLength + d.Length);
+        // the end is a ring: tailAt is where the next byte goes
+        while (d.Length > 0)
+        {
+            int n = Math.Min(d.Length, keep - tailAt);
+            d[..n].CopyTo(tail.AsSpan(tailAt));
+            tailAt = (tailAt + n) % keep;
+            d = d[n..];
+        }
+    }
+
+    /// <summary>All of it when it is short, else its start and its end with what is missing between them.</summary>
+    public string Text(int most = 30_000, int part = 12_000)
+    {
+        var end = new byte[tailLength];
+        int start = tailLength < keep ? 0 : tailAt, n = Math.Min(tailLength, keep - start);
+        Array.Copy(tail, start, end, 0, n);
+        Array.Copy(tail, 0, end, n, tailLength - n);
+        if (dropped == 0)
+        {
+            var text = AtomicFile.Utf8.GetString([.. head.AsSpan(0, headLength), .. end]);
+            return text.Length <= most ? text : TextLimit.Prefix(text, part) + $"\n… ({text.Length - 2 * part} characters cut) …\n" + TextLimit.Suffix(text, part);
+        }
+        string a = AtomicFile.Utf8.GetString(head, 0, headLength), z = AtomicFile.Utf8.GetString(end);
+        return TextLimit.Prefix(a, part) + $"\n… ({a.Length + z.Length + dropped - 2 * part} characters cut) …\n" + TextLimit.Suffix(z, part);
+    }
+}
+
 /// <summary>Runs one PowerShell command in its own Job Object. The wait is for the shell, not for the pipe: a program the
 /// command left running may hold the pipe open for hours, and the time-out and the result must not depend on that.</summary>
 internal static class CommandRunner
 {
-    private const int MaxOutputBytes = 400_000;
     /// <summary>What the shell wrote is in the pipe when it exits; a program still holding the pipe is not waited for.</summary>
     private static readonly TimeSpan DrainTime = TimeSpan.FromMilliseconds(300);
 
@@ -95,9 +138,11 @@ internal static class CommandRunner
                 process = Start($"\"{Shell}\" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script}\"", folder, write.SafePipeHandle, job, fence);
             }
             using var stopReading = new CancellationTokenSource();
-            var output = new MemoryStream();
+            var output = new CommandOutput();
             var reader = ReadAsync(pipe, output, stopReading.Token);
 
+            // (the end is heard at once: looking every 50 ms made each short command wait that long)
+            using var ended = new ProcessEnd(process);
             var deadline = DateTime.UtcNow.AddSeconds(timeout);
             bool timedOut = false, stopped = false;
             while (WaitForSingleObject(process, 0) != 0)
@@ -105,7 +150,7 @@ internal static class CommandRunner
                 if (ct.IsCancellationRequested) { stopped = true; break; }
                 if (DateTime.UtcNow > deadline) { timedOut = true; break; }
                 fence?.Opener.Poll();
-                await Task.Delay(50, CancellationToken.None).ConfigureAwait(false);
+                await Task.WhenAny(ended.Task, Task.Delay(50, CancellationToken.None)).ConfigureAwait(false);
             }
             if (stopped || timedOut)
             {
@@ -130,9 +175,7 @@ internal static class CommandRunner
             await reader.ConfigureAwait(false);
 
             GetExitCodeProcess(process, out var code);
-            var text = AtomicFile.Utf8.GetString(output.GetBuffer(), 0, (int)output.Length);
-            if (text.Length > 30_000)
-                text = TextLimit.Prefix(text, 12_000) + $"\n… ({text.Length - 24_000} characters cut) …\n" + TextLimit.Suffix(text, 12_000);
+            var text = output.Text();
             var status = stopped ? "stopped by the user" : timedOut ? $"stopped after {timeout} s (timeout)" : $"exit code {unchecked((int)code)}";
             // the status stays last: the Studio's check and the system tools read it there
             // (PowerShell goes on after an error, and then ends with 0)
@@ -148,7 +191,31 @@ internal static class CommandRunner
 
     private static string Line(string? note) => note == null ? "" : "\n" + note;
 
-    private static async Task ReadAsync(Stream pipe, MemoryStream output, CancellationToken stop)
+    /// <summary>Told by Windows when the process ends.</summary>
+    private sealed class ProcessEnd : IDisposable
+    {
+        private readonly ManualResetEvent handle = new(false);
+        private readonly RegisteredWaitHandle wait;
+        private readonly TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task Task => done.Task;
+
+        public ProcessEnd(IntPtr process)
+        {
+            handle.SafeWaitHandle.Dispose();
+            handle.SafeWaitHandle = new SafeWaitHandle(process, ownsHandle: false);
+            wait = ThreadPool.RegisterWaitForSingleObject(handle, (_, _) => done.TrySetResult(), null, Timeout.Infinite, true);
+        }
+
+        public void Dispose()
+        {
+            // until no wait on the handle is left: the process's handle is closed right after this
+            using var gone = new ManualResetEvent(false);
+            if (wait.Unregister(gone)) gone.WaitOne(1000);
+            handle.Dispose();
+        }
+    }
+
+    private static async Task ReadAsync(Stream pipe, CommandOutput output, CancellationToken stop)
     {
         var buffer = new byte[16_384];
         try
@@ -157,7 +224,7 @@ internal static class CommandRunner
             {
                 int n = await pipe.ReadAsync(buffer, stop).ConfigureAwait(false);
                 if (n == 0) return;
-                if (output.Length < MaxOutputBytes) output.Write(buffer, 0, n);
+                output.Add(buffer.AsSpan(0, n));
             }
         }
         catch (OperationCanceledException) { }

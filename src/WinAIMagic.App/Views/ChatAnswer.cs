@@ -34,6 +34,7 @@ public sealed partial class AnswerRow : Grid
     private readonly TextBlock busyText = Ui.Label("", 13, Theme.Secondary);
     private readonly StackPanel busyRow;
     private readonly ChangesCard changes;
+    private readonly SteadyBox steady;
     private readonly Border sources = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock stats = Ui.Label("", 12, Theme.Tertiary);
     private readonly Button copy, speak;
@@ -82,9 +83,10 @@ public sealed partial class AnswerRow : Grid
         statsRow = Ui.H(10, stats, copy, speak);
 
         changes = new ChangesCard(memory);
+        steady = new SteadyBox(Ui.V(10, parts, busyRow, changes, sources, statsRow));
         card = new Border
         {
-            Child = Ui.V(10, parts, busyRow, changes, sources, statsRow), Padding = new Thickness(16), CornerRadius = new CornerRadius(18), HorizontalAlignment = HorizontalAlignment.Left,
+            Child = steady, Padding = new Thickness(16), CornerRadius = new CornerRadius(18), HorizontalAlignment = HorizontalAlignment.Left,
             Background = Theme.Solid(Colors.White, 0.05), BorderBrush = Theme.Solid(Colors.White, 0.07), BorderThickness = new Thickness(1),
         };
         Grid.SetColumn(card, 1);
@@ -103,6 +105,7 @@ public sealed partial class AnswerRow : Grid
     {
         this.rounds = rounds;
         this.streaming = streaming;
+        steady.Active = streaming;
         var all = AnswerPart.Of(rounds, streaming);
 
         // what stands in the card, and what in the fold of a finished answer
@@ -116,7 +119,7 @@ public sealed partial class AnswerRow : Grid
             hidden = memory.Steps ? 0 : Math.Max(0, all.Count - Live);
             main = all.GetRange(hidden, all.Count - hidden);
             var newest = AnswerPart.NewestText(all);
-            whole = p => p.Id == newest;
+            whole = p => p.Id == newest || p.IsShortText;
         }
         else
         {
@@ -236,6 +239,48 @@ public sealed partial class AnswerRow : Grid
     }
 }
 
+/// <summary>Keeps the height its content had while the answer is written (AnswerPart.SteadyHeight), and the full width: the card does not
+/// become narrower and wider with each line of the thinking.</summary>
+internal sealed partial class SteadyBox : Panel
+{
+    private readonly FrameworkElement content;
+    private double width = -1, height;
+    private bool active;
+
+    public SteadyBox(FrameworkElement content)
+    {
+        this.content = content;
+        Children.Add(content);
+    }
+
+    public bool Active
+    {
+        set
+        {
+            if (active == value) return;
+            active = value;
+            (width, height) = (-1, 0);
+            InvalidateMeasure();
+        }
+    }
+
+    protected override Size MeasureOverride(Size available)
+    {
+        content.Measure(new Size(available.Width, double.PositiveInfinity));
+        var size = content.DesiredSize;
+        if (!active || !double.IsFinite(available.Width)) return size;
+        if (Math.Abs(available.Width - width) > 0.5) (width, height) = (available.Width, 0);
+        height = AnswerPart.SteadyHeight(size.Height, height);
+        return new Size(available.Width, height);
+    }
+
+    protected override Size ArrangeOverride(Size final)
+    {
+        content.Arrange(new Rect(0, 0, final.Width, content.DesiredSize.Height));
+        return final;
+    }
+}
+
 /// <summary>One part of an answer: a thought, a step, text, a picture the model looked at, the app's own "go on", or an error.</summary>
 public sealed partial class PartView : StackPanel
 {
@@ -246,6 +291,7 @@ public sealed partial class PartView : StackPanel
     private MarkdownView? thoughts;
     private TextBlock? gist;
     private string reasoning = "";
+    private bool live;
     // a step
     private string stepKey = "";
     // text
@@ -282,6 +328,7 @@ public sealed partial class PartView : StackPanel
                 gist = new TextBlock { FontSize = 12, Foreground = Theme.Tertiary, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(24, 0, 0, 0) };
                 Children.Add(thought);
                 Children.Add(gist);
+                SizeChanged += (_, e) => { if (live && e.NewSize.Width != e.PreviousSize.Width) ShowGist(); };
                 reasoning = p.Text;
                 if (memory.OpenThoughts.Contains(id)) thought.SetOpen(true);
                 break;
@@ -332,10 +379,14 @@ public sealed partial class PartView : StackPanel
                 reasoning = p.Text;
                 thoughts?.Set(LongText.ThinkingEnd(reasoning));
                 // what it thinks now, or what it thought: the gist without opening it
-                // live: its last lines one below the other, each kept short by Gist (a limit here would cut the newest off)
-                gist!.MaxLines = p.Live ? 0 : 1;
-                gist.TextWrapping = p.Live ? TextWrapping.NoWrap : TextWrapping.Wrap;
-                gist.SetIfChanged(AnswerPart.Gist(p.Text, p.Live));
+                live = p.Live;
+                // live: always as high as its last lines, so the box stands still while the model thinks
+                gist!.MaxLines = live ? AnswerPart.GistLines : 1;
+                gist.TextWrapping = live ? TextWrapping.NoWrap : TextWrapping.Wrap;
+                gist.LineHeight = live ? GistLine : 0;
+                gist.LineStackingStrategy = live ? LineStackingStrategy.BlockLineHeight : LineStackingStrategy.MaxHeight;
+                gist.Height = live ? GistLine * AnswerPart.GistLines : double.NaN;
+                ShowGist();
                 gist.Show(!memory.OpenThoughts.Contains(p.Id));
                 break;
             case PartKind.Step when p.Step is { } a:
@@ -357,6 +408,15 @@ public sealed partial class PartView : StackPanel
                 error!.SetIfChanged(p.Text);
                 break;
         }
+    }
+
+    private const double GistLine = 16;
+
+    /// <summary>A letter of Segoe UI at 12 pixels is some 6 pixels wide on average; what is wider ends in an ellipsis.</summary>
+    private void ShowGist()
+    {
+        double room = ActualWidth > 0 ? ActualWidth - 24 : 600;
+        gist!.SetIfChanged(live ? string.Join("\n", LiveThought.Lines(reasoning, (int)(room / 6.1))) : AnswerPart.Gist(reasoning));
     }
 
     /// <summary>The text; a very long one as its start and end with "Toon alles" between them.</summary>

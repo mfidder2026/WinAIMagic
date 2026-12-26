@@ -152,13 +152,13 @@ public sealed partial class Sidebar : Grid
                 var content = Ui.Row("auto,*,auto", role == null ? 0 : 7, role, texts, new Grid { Margin = new Thickness(6, 0, 0, 0), Children = { busy, waiting, trash } });
                 content.Width = 210;
                 var row = Row(content, () => app.Pane = new Pane(PaneKind.Chat, id));
-                void Hover(bool inside) => trash.Visibility = inside && !app.Chat.IsBusy(id) && app.Chat.ApprovalFor(id) == null ? Visibility.Visible : Visibility.Collapsed;
+                void Hover(bool inside) => trash.Visibility = inside && !TeamBusy(id) && app.Chat.ApprovalFor(id) == null ? Visibility.Visible : Visibility.Collapsed;
                 row.PointerEntered += (_, _) => Hover(true);
                 row.PointerExited += (_, _) => Hover(false);
                 // the Delete key on the conversation that has the focus
                 row.KeyDown += (_, e) =>
                 {
-                    if (e.Key != Windows.System.VirtualKey.Delete || app.Chat.IsBusy(id)) return;
+                    if (e.Key != Windows.System.VirtualKey.Delete || TeamBusy(id)) return;
                     e.Handled = true;
                     _ = AskDelete(id);
                 };
@@ -173,7 +173,7 @@ public sealed partial class Sidebar : Grid
                 {
                     bool working = app.Chat.IsBusy(id);
                     stop.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
-                    delete.IsEnabled = !working;
+                    delete.IsEnabled = !TeamBusy(id);
                 };
                 row.ContextFlyout = menu;
                 chatRows[id] = (row, title, time, busy, waiting);
@@ -240,13 +240,18 @@ public sealed partial class Sidebar : Grid
         }
     }
 
+    /// <summary>The model works in this conversation, or in one of its Studio agents: then it cannot be deleted.</summary>
+    private bool TeamBusy(Guid id) => app.Store.Team(id).Any(app.Chat.IsBusy);
+
     /// <summary>Every way of deleting asks first: it cannot be undone.</summary>
     private async Task AskDelete(Guid id)
     {
-        if (app.Chat.IsBusy(id) || app.Store.Conversations.FirstOrDefault(c => c.Id == id) is not { } c) return;
-        var answer = await Ui.Ask(app, L("Dit gesprek verwijderen?"), L($"'{c.DisplayTitle}' verdwijnt met alle berichten. Dit kun je niet ongedaan maken."),
-            L("Verwijderen"), danger: true);
-        if (answer == ContentDialogResult.Primary) Delete(id);
+        if (TeamBusy(id) || app.Store.Find(id) is not { } c) return;
+        var text = L($"'{c.DisplayTitle}' verdwijnt met alle berichten. Dit kun je niet ongedaan maken.");
+        int agents = app.Store.Team(id).Count - 1;
+        if (agents > 0) text += "\n\n" + L($"Ook de gesprekken van de {agents} agents van dit project gaan weg; de bestanden in de projectmap blijven.");
+        var answer = await Ui.Ask(app, L("Dit gesprek verwijderen?"), text, L("Verwijderen"), danger: true);
+        if (answer == ContentDialogResult.Primary && !TeamBusy(id)) Delete(id);
     }
 
     private void Delete(Guid id)

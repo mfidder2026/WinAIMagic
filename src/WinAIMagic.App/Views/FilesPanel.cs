@@ -41,6 +41,9 @@ public sealed partial class FilesPanel : Grid
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer settle, clock;
     private FileSystemWatcher? watcher;
     private string? folder, shownFile;
+    /// <summary>What the tree shows, as it was read from the disk; a read that is under way, and whether another must follow it.</summary>
+    private WorkspaceFiles.Snapshot? shownTree;
+    private bool reading, readAgain, redraw = true;
     /// <summary>Where the pointer and the panel (its width, or the tree's height) were when a drag began.</summary>
     private (double Pointer, double Size)? drag;
     private FrameworkElement? around;
@@ -72,10 +75,10 @@ public sealed partial class FilesPanel : Grid
 
         parent.TextTrimming = title.TextTrimming = TextTrimming.CharacterEllipsis;
         parent.TextWrapping = TextWrapping.NoWrap;
-        collapse = Ui.IconBtn(Glyph.Compress, () => { open.Clear(); Reload(); }, L("Alles inklappen"));
+        collapse = Ui.IconBtn(Glyph.Compress, () => { open.Clear(); Redraw(); }, L("Alles inklappen"));
         var head = Ui.Row("auto,*,auto,auto,auto,auto", 6, Ui.Icon(Glyph.Folder, 16, new SolidColorBrush(Theme.Amber)), Ui.V(0, title, parent),
             collapse,
-            Ui.IconBtn(Glyph.Refresh, Reload, L("Vernieuwen")),
+            Ui.IconBtn(Glyph.Refresh, Redraw, L("Vernieuwen")),
             Ui.IconBtn(Glyph.Search, () => { if (folder != null) Composer.OpenFolder(folder); }, L("Open in de Verkenner")),
             Ui.IconBtn(Glyph.Terminal, OpenTerminal, L("Open in Terminal")));
         head.ColumnSpacing = 4;
@@ -223,8 +226,9 @@ public sealed partial class FilesPanel : Grid
         title.Text = path == null ? "" : IOPath.GetFileName(IOPath.TrimEndingDirectorySeparator(path));
         parent.Text = path == null ? "" : IOPath.GetDirectoryName(IOPath.TrimEndingDirectorySeparator(path)) ?? "";
         ToolTipService.SetToolTip(title, path);
+        shownTree = null;
         Watch();
-        Reload();
+        Redraw();
     }
 
     private void Watch()
@@ -268,27 +272,68 @@ public sealed partial class FilesPanel : Grid
         Reload();
     }
 
-    private void Reload()
+    /// <summary>Also when the disk still says the same: another folder opened, another file chosen.</summary>
+    private void Redraw()
+    {
+        redraw = true;
+        Reload();
+    }
+
+    /// <summary>Reads the open folders off this thread (a network drive or a sleeping disk can take seconds), then draws what differs.</summary>
+    private async void Reload()
+    {
+        if (reading) { readAgain = true; return; }
+        reading = true;
+        try
+        {
+            do
+            {
+                readAgain = false;
+                if (folder is not { } root)
+                {
+                    Draw(null);
+                    continue;
+                }
+                var folders = open.ToList();
+                var now = await Task.Run(() => WorkspaceFiles.Look(root, folders));
+                if (folder != root) { readAgain = true; continue; }
+                // something was clicked meanwhile: read once more before drawing
+                if (readAgain) continue;
+                if (redraw || !now.Same(shownTree)) Draw(now);
+                if (shownFile != null)
+                {
+                    if (File.Exists(shownFile)) ShowFile(shownFile, again: true);
+                    else CloseFile();
+                }
+            }
+            while (readAgain);
+        }
+        catch (Exception e) { App.Log(e); }
+        finally { reading = false; }
+    }
+
+    private void Draw(WorkspaceFiles.Snapshot? now)
     {
         var took = System.Diagnostics.Stopwatch.StartNew();
+        double at = shownTree == null ? 0 : treeScroll.VerticalOffset;
+        redraw = false;
+        shownTree = now;
         tree.Children.Clear();
         dots.Clear();
-        collapse.Show(open.Count > 0);
-        if (folder == null) return;
-        if (!Directory.Exists(folder))
+        if (now == null) { collapse.Show(false); return; }
+        if (!now.Folders.TryGetValue(now.Root, out _))
         {
+            collapse.Show(false);
             tree.Children.Add(Note(L("Deze map bestaat niet meer."), 0));
             return;
         }
-        open.RemoveWhere(p => !Directory.Exists(p));
+        open.RemoveWhere(p => !now.Folders.ContainsKey(p));
+        collapse.Show(open.Count > 0);
         int rows = 0;
-        AddFolder(folder, 0, ref rows);
+        AddFolder(now, now.Root, 0, ref rows);
         if (rows == 0) tree.Children.Add(Empty());
-        if (shownFile != null)
-        {
-            if (File.Exists(shownFile)) ShowFile(shownFile, again: true);
-            else CloseFile();
-        }
+        treeScroll.UpdateLayout();
+        treeScroll.ChangeView(null, at, null, true);
         // a tree of thousands of files that keeps changing may not keep the chat busy
         settle.Interval = TimeSpan.FromMilliseconds(Math.Clamp(took.ElapsedMilliseconds * 10, 400, 4000));
     }
@@ -301,15 +346,16 @@ public sealed partial class FilesPanel : Grid
         return o;
     }
 
-    private void AddFolder(string path, int depth, ref int rows)
+    private void AddFolder(WorkspaceFiles.Snapshot now, string path, int depth, ref int rows)
     {
-        var (entries, more) = WorkspaceFiles.List(path);
+        if (!now.Folders.TryGetValue(path, out var listing)) return;
+        var (entries, more) = listing;
         foreach (var e in entries)
         {
             if (rows >= 3000) return;   // a folder with a tree of node_modules: the rest stays out
             tree.Children.Add(Row(e, depth));
             rows++;
-            if (e.IsFolder && open.Contains(e.Path)) AddFolder(e.Path, depth + 1, ref rows);
+            if (e.IsFolder && open.Contains(e.Path)) AddFolder(now, e.Path, depth + 1, ref rows);
         }
         if (more > 0) tree.Children.Add(Note(L($"en nog {more}"), depth));
     }
@@ -337,7 +383,7 @@ public sealed partial class FilesPanel : Grid
             if (e.IsFolder)
             {
                 if (!open.Remove(e.Path)) open.Add(e.Path);
-                KeepingPlace(Reload);
+                Redraw();
             }
             else ShowFile(e.Path, again: false);
         });
@@ -438,7 +484,7 @@ public sealed partial class FilesPanel : Grid
         splitter.Show(true);
         Divide();
         Details(path);
-        if (!again) KeepingPlace(Reload);
+        if (!again) Redraw();
     }
 
     private async void ShowPicture(string path)
@@ -466,14 +512,6 @@ public sealed partial class FilesPanel : Grid
         fileDetails.SetIfChanged(string.Join(" · ", parts));
     }
 
-    private void KeepingPlace(Action change)
-    {
-        double at = treeScroll.VerticalOffset;
-        change();
-        treeScroll.UpdateLayout();
-        treeScroll.ChangeView(null, at, null, true);
-    }
-
     private void CloseFile()
     {
         if (shownFile == null) return;
@@ -483,7 +521,7 @@ public sealed partial class FilesPanel : Grid
         viewer.Show(false);
         splitter.Show(false);
         Divide();
-        KeepingPlace(Reload);
+        Redraw();
     }
 
     /// <summary>For --file=path (debug): opens it as a click does.</summary>
@@ -491,6 +529,6 @@ public sealed partial class FilesPanel : Grid
     {
         for (var up = IOPath.GetDirectoryName(path); up != null && up != folder; up = IOPath.GetDirectoryName(up)) open.Add(up);
         if (File.Exists(path)) ShowFile(path, again: false);
-        else { open.Add(path); Reload(); }
+        else { open.Add(path); Redraw(); }
     }
 }

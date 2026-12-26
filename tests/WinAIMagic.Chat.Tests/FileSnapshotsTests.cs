@@ -234,6 +234,7 @@ public class FileSnapshotsTests : ChatTest
         Assert.Empty(await store.RestoreAsync(change, answer.Id, id, snaps));
         Assert.Equal("1", Read("a.txt"));
 
+        store.WaitForDisk();
         var again = new ConversationStore();
         var steps = again.Find(id)!.Messages[^1].Activities.Select(a => a.Change).OfType<FileChange>().ToList();
         Assert.Equal(2, steps.Count);

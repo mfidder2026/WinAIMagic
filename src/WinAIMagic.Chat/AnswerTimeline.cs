@@ -76,7 +76,7 @@ public sealed record AnswerPart(PartKind Kind, string Id, string Text = "", bool
         return 0;
     }
 
-    /// <summary>Lines of thinking shown while the model thinks, and how long each may be.</summary>
+    /// <summary>Lines of thinking shown while the model thinks, and how long a line of an earlier text may be.</summary>
     public const int GistLines = 4, GistWidth = 120;
     /// <summary>Lines of an earlier text while the model works (and of a text in the folded work).</summary>
     public const int PreviewLines = 3;
@@ -115,21 +115,61 @@ public sealed record AnswerPart(PartKind Kind, string Id, string Text = "", bool
         return list;
     }
 
-    /// <summary>The thinking without opening it. While the model thinks: its last lines, one below the other (the owner saw the
-    /// lines run together into one fast-moving block); the line being written keeps its end, an earlier one its start. Afterwards:
-    /// its start as one line.</summary>
-    public static string Gist(string text, bool live)
+    /// <summary>A text that stays as it is when the model goes on to the next one: folding a few lines away only made the chat jump.</summary>
+    public bool IsShortText => Kind == PartKind.Text && Text.Length <= 1000 && Text.Count(c => c == '\n') <= 12;
+
+    /// <summary>A finished thought without opening it: its start as one line. (While the model thinks: LiveThought.)</summary>
+    public static string Gist(string text)
     {
-        var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
-        if (!live)
+        var flat = string.Join(" ", TextLimit.Prefix(text, 2000).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).Where(l => l.Length > 0));
+        return TextLimit.Prefix(flat, 200);
+    }
+
+    /// <summary>The height of an answer that is being written: at least what it was, so the chat, which holds on to its end, does not
+    /// fall down each time something in the answer folds and rise again at the next word. Never more than `most` above what is needed: a
+    /// long piece that folds must not leave an empty screen.</summary>
+    public static double SteadyHeight(double needed, double before, double most = 160) => Math.Max(needed, Math.Min(before, needed + most));
+}
+
+/// <summary>The thinking as it is written: always the same number of lines, so its box stands still. A long line is broken at the words,
+/// from its start: what is on screen keeps its place while the model goes on.</summary>
+public static class LiveThought
+{
+    /// <summary>The last lines of a text, broken at words after at most `columns` characters. Only the end of a long text is looked at,
+    /// from a place that moves in large steps: were it to move with every word, all breaks would move too.</summary>
+    public static List<string> Lines(string text, int columns, int count = AnswerPart.GistLines)
+    {
+        const int step = 4000;
+        columns = Math.Max(20, columns);
+        int at = 0;
+        if (text.Length > 2 * step)
         {
-            var flat = string.Join(" ", lines);
-            return flat[..Math.Min(200, flat.Length)];
+            at = (text.Length / step - 1) * step;
+            while (at < text.Length && !char.IsWhiteSpace(text[at])) at++;
+            // (a wall without a space in it: from the place itself)
+            if (at == text.Length) at = (text.Length / step - 1) * step;
         }
-        var last = lines.Skip(Math.Max(0, lines.Count - GistLines)).ToList();
-        for (int i = 0; i < last.Count; i++)
-            if (last[i].Length > GistWidth)
-                last[i] = i == last.Count - 1 ? "…" + last[i][^(GistWidth - 1)..] : last[i][..(GistWidth - 1)] + "…";
-        return string.Join("\n", last);
+        var lines = new List<string>();
+        var line = new System.Text.StringBuilder();
+        foreach (var raw in text[at..].Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            foreach (var part in raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var word = part;
+                if (line.Length > 0 && line.Length + 1 + word.Length > columns) End();
+                while (word.Length > columns)
+                {
+                    var piece = TextLimit.Prefix(word, columns);
+                    lines.Add(piece);
+                    word = word[piece.Length..];
+                }
+                if (line.Length > 0) line.Append(' ');
+                line.Append(word);
+            }
+            if (line.Length > 0) End();
+        }
+        return lines.Count <= count ? lines : lines.GetRange(lines.Count - count, count);
+
+        void End() { lines.Add(line.ToString()); line.Clear(); }
     }
 }

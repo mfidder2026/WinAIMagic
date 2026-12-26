@@ -356,8 +356,10 @@ public abstract class EngineBase : IEngine
         ChildProcess? p;
         lock (gate) p = process;
         if (p == null) return;
+        // one stop is enough: a second one ended the engine at once, before it had saved the conversation it holds
+        if (stopRequested) return;
         // the conversation in the engine is saved first, so it goes on after a restart without reading it all again
-        var first = state.Status == EngineStatus.Running && !stopRequested ? BeforeStop() : null;
+        var first = state.Status == EngineStatus.Running ? BeforeStop() : null;
         stopRequested = true;
         State = EngineState.Stopping(L("Model ontladen…"));
         if (first == null)
@@ -373,9 +375,12 @@ public abstract class EngineBase : IEngine
         });
     }
 
+    private ChildProcess? asked;
+
     private void StopNow(ChildProcess p)
     {
-        AskToStop(p);
+        // once per process: the second engine takes a second break as "quit now"
+        if (Interlocked.Exchange(ref asked, p) != p) AskToStop(p);
         var wait = StopWait;
         Task.Run(async () =>
         {

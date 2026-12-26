@@ -153,6 +153,42 @@ public class DownloaderTests : EngineTest
     }
 
     [Fact]
+    public void AFileWithTheWrongHashIsNotComplete()
+    {
+        var content = Data(100);
+        var c = OneFile("m", content);
+        Directory.CreateDirectory(Dir("m"));
+        File.WriteAllBytes(Local, content);
+        using var store = Store(c);
+        Assert.True(store.StatusOf("m").IsComplete);
+        File.WriteAllText(Local + ".bad", "x");
+        store.Refresh();
+        Assert.False(store.StatusOf("m").IsComplete);
+    }
+
+    /// <summary>Its size was right, so the next download hashed the same bytes again and failed again, for good.</summary>
+    [Fact]
+    public async Task ADamagedFileIsFetchedAgain()
+    {
+        var content = Data(5000);
+        var c = OneFile("m", content);
+        var url = c.Models[0].Files[0].Url;
+        var damaged = (byte[])content.Clone();
+        damaged[4321] ^= 1;
+        server.Files[url] = damaged;
+        using var store = await Download(c, "m");
+        Assert.False(store.StatusOf("m").IsComplete);
+        Assert.True(File.Exists(Local + ".bad"));
+        server.Files[url] = content;
+        store.StartDownload("m");
+        await store.WaitForDownload("m");
+        Assert.True(store.StatusOf("m").AllVerified);
+        Assert.Equal(content, File.ReadAllBytes(Local));
+        Assert.False(File.Exists(Local + ".bad"));
+        Assert.False(store.LastError.ContainsKey("m"));
+    }
+
+    [Fact]
     public async Task ItResumesWithRangeFromWhatIsThere()
     {
         var content = Data(10_000);

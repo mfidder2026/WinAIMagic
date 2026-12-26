@@ -15,6 +15,9 @@ public sealed class ToolError(string message) : Exception(message)
     public static ToolError NoWorkspace() => new("No workspace folder is set. Ask the user to choose one (Werkmap in the chat).");
     public static ToolError Outside(string p) => new($"{p} is outside the workspace; this tool only works inside it. " + (ChatClient.RunWeb ? "The rest of this PC is not available here." : "Elsewhere on this PC, use run_command (Get-ChildItem, Get-Content)."));
     public static ToolError NotFound(string p) => new($"{p} does not exist.");
+    public static ToolError NotInFile(string p) => new($"old_text is not in {p}. It must match exactly, spaces and line ends too: read the file again and copy it from there (without the line numbers).");
+    public static ToolError NotText(string p) => new($"{p} is not UTF-8 text, so edit_file cannot change it. Change it with run_command, or write it again with write_file.");
+    public static ToolError IsFolder(string p) => new($"{p} is a folder; use list_dir.");
     public static ToolError NotUnique(int n) => new($"old_text occurs {n} times; it must occur exactly once. Include more surrounding text.");
     public static ToolError TooBig(string p) => new($"{p} is larger than 2 MB; read it with offset/limit or tail.");
     public static ToolError BadBase64() => new("content is not valid base64.");
@@ -414,26 +417,26 @@ public static class WorkspaceTools
     public static string ReadFile(string path, int? offset, int? limit, int? tail)
     {
         var file = Resolve(path);
-        if (!File.Exists(file) && !Directory.Exists(file)) throw ToolError.NotFound(path);
+        if (Directory.Exists(file)) throw ToolError.IsFolder(path);
+        if (!File.Exists(file)) throw ToolError.NotFound(path);
         // a tail of 0 or less is ignored and a limit is at least 1 (as on the Mac, where suffix(-50) stopped the app;
         // here it gave an empty answer, and the model could take the file for empty)
         if (tail <= 0) tail = null;
         if (limit != null) limit = Math.Max(1, limit.Value);
         long size = new FileInfo(file).Length;
         byte[] data;
-        if (size > 2_000_000)
+        int start = 1;   // the number of the first line in `data`
+        Encoding? wide = null;
+        if (size > MostRead)
         {
-            if (tail == null && offset == null) throw ToolError.TooBig(path);
-            // big file: read the end for tail, else the start
-            using var fh = File.OpenRead(file);
-            if (tail != null) fh.Seek(Math.Max(0, size - 2_000_000), SeekOrigin.Begin);
-            data = new byte[2_000_000];
-            data = data[..fh.ReadAtLeast(data, data.Length, false)];
+            if (tail == null && offset == null && limit == null) throw ToolError.TooBig(path);
+            (data, start, wide) = Part(file, size, Math.Max(1, offset ?? 1), tail != null);
+            if (data.Length == 0) return $"{path} has {start} lines; there is no line {offset ?? 1}.";
         }
         else data = File.ReadAllBytes(file);
 
         // Windows PowerShell writes UTF-16 with a byte order mark: that is text, though every other byte is 0
-        var text = DecodeBom(data);
+        var text = wide != null ? wide.GetString(data).TrimStart('\uFEFF') : DecodeBom(data);
         if (text == null)
         {
             if (Array.IndexOf(data, (byte)0, 0, Math.Min(data.Length, 8000)) >= 0)
@@ -441,20 +444,66 @@ public static class WorkspaceTools
             text = AtomicFile.Utf8.GetString(data);
         }
         var lines = text.Split('\n').Select(l => l.EndsWith('\r') ? l[..^1] : l).ToList();
-        int first = 1;
+        int first = start;
         if (tail is { } t)
         {
-            first = Math.Max(1, lines.Count - t + 1);
+            first = start + Math.Max(0, lines.Count - t);
             lines = lines.GetRange(Math.Max(0, lines.Count - t), Math.Min(t, lines.Count));
         }
         else if (offset != null || limit != null)
         {
             first = Math.Max(1, offset ?? 1);
-            lines = [.. lines.Skip(first - 1).Take(Math.Max(0, limit ?? 400))];
+            int last = start + lines.Count - 1;
+            if (first > last) return $"{path} has {last} lines; there is no line {first}.";
+            lines = [.. lines.Skip(first - start).Take(limit ?? 400)];
         }
         var o = string.Join("\n", lines.Select((l, i) => $"{first + i}\t{l}"));
         if (o.Length > 40_000) o = TextLimit.Prefix(o, 40_000) + "\n… (truncated; use offset/limit)";
         return o;
+    }
+
+    /// <summary>The most of a file that is read at once.</summary>
+    private const int MostRead = 2_000_000;
+
+    /// <summary>A piece of a large file: from the first line asked for, or its end. With the number of the first line in it (the last
+    /// lines had the wrong numbers, and a line past the first 2 MB could not be read). Empty: the file has no such line, and the number
+    /// is how many it has. Of a UTF-16 file its encoding too: the piece has no mark.</summary>
+    private static (byte[] Data, int First, Encoding? Wide) Part(string file, long size, int first, bool end)
+    {
+        using var f = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var mark = new byte[2];
+        f.ReadAtLeast(mark, 2, false);
+        var wide = mark is [0xFF, 0xFE] ? Encoding.Unicode : mark is [0xFE, 0xFF] ? Encoding.BigEndianUnicode : null;
+        int unit = wide == null ? 1 : 2, low = mark[0] == 0xFF ? 0 : unit - 1;
+        long from = end ? Math.Max(0, size - MostRead) / unit * unit : first <= 1 ? 0 : -1, at = 0, stop = end ? from : first <= 1 ? 0 : size;
+        int before = 0;
+        f.Position = 0;
+        var buffer = new byte[1 << 20];
+        while (at < stop)
+        {
+            int want = (int)Math.Min(buffer.Length, stop - at);
+            int n = f.ReadAtLeast(buffer.AsSpan(0, want), want, false);
+            if (n == 0) break;
+            var d = buffer.AsSpan(0, n);
+            for (int p = 0; p < n;)
+            {
+                int hit = d[p..].IndexOf((byte)10);
+                if (hit < 0) break;
+                p += hit + 1;
+                int i = p - 1;
+                if (unit == 2 && (i % 2 != low || (i ^ 1) >= n || d[i ^ 1] != 0)) continue;
+                before++;
+                if (end || before != first - 1) continue;
+                from = at + i / unit * unit + unit;
+                break;
+            }
+            if (!end && from >= 0) break;
+            at += n;
+        }
+        if (from < 0) return ([], before + 1, wide);
+        f.Position = from;
+        var data = new byte[MostRead];
+        return (data[..f.ReadAtLeast(data, data.Length, false)], before + 1, wide);
     }
 
     private static string? DecodeBom(byte[] d)
@@ -496,7 +545,8 @@ public static class WorkspaceTools
         var file = ResolveForWriting(path);
         string text;
         try { text = AtomicFile.StrictUtf8.GetString(File.ReadAllBytes(file)); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or DecoderFallbackException) { throw ToolError.NotFound(path); }
+        catch (DecoderFallbackException) { throw ToolError.NotText(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw ToolError.NotFound(path); }
         int count = Occurrences(text, old);
         // read_file shows lines without their \r, so a model quotes a Windows file with \n
         if (count == 0 && old.Contains('\n') && !old.Contains('\r') && text.Contains("\r\n", StringComparison.Ordinal))
@@ -505,6 +555,7 @@ public static class WorkspaceTools
             @new = @new.Replace("\r\n", "\n").Replace("\n", "\r\n");
             count = Occurrences(text, old);
         }
+        if (count == 0) throw ToolError.NotInFile(path);
         if (count != 1) throw ToolError.NotUnique(count);
         AtomicFile.Write(file, text.Replace(old, @new, StringComparison.Ordinal));
         return $"Edited {Relative(file)}";

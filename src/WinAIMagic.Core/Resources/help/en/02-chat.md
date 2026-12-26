@@ -4,7 +4,9 @@ icon: Chat
 keywords: addition correction queue send now typing while conversation question thinking temperature system prompt context summary go on image paste copy stop new conversation delete trash screenshot watch along memory remember search code colours slower error repeated stuck
 ---
 ## Asking a question
-Type your question at the bottom and press **Enter**. **Shift+Enter** starts a new line. The answer appears while the model writes; **Stop** breaks it off.
+Type your question at the bottom and press **Enter**. **Shift+Enter** starts a new line. The answer appears while the model writes; **Stop** breaks it off (also with Ctrl+.).
+
+Scroll up while the model writes and the conversation stays where you read. **To the end** follows it again.
 
 When no model runs yet, your question starts it by itself. Another model starts with one click: click the button with the model's name at the top and choose it, or press **Start this model** on its card under Models.
 
@@ -16,7 +18,9 @@ While the model works you can still type, as in Claude. **Enter** (or the arrow)
 
 ## Managing conversations
 - **New conversation**: **New conversation** at the top of the conversations in the sidebar, the pencil at the top, or Ctrl+N. There is no maximum; the list scrolls.
-- **Delete**: move over a conversation and click the trash can, or select it and press Delete (also with a right-click). The app asks first. Stop a conversation that is busy first.
+- **Delete**: move over a conversation and click the trash can, or select it and press Delete (also with a right-click). The app asks first. Stop a conversation that is busy first. A Studio project takes the conversations of its agents along.
+- **Not sent yet**: text and images in the input field stay with their conversation when you go to another one, as long as the app is open.
+- **Stopping while the model works**: the app asks first when you stop the model or quit WinAIMagic.
 - **Search**: type in **Search all conversations** in the sidebar (Ctrl+Shift+F). The app searches titles, questions and answers, also for a half-typed last word; accents and capitals do not matter. A click opens the conversation at that message. Tool output and thoughts are left out. The index is only on this PC, and a deleted conversation leaves it at once.
 
 ## Memory

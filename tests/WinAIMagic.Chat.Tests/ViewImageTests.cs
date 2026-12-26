@@ -139,7 +139,7 @@ public class ViewImageTests : ChatTest
 
         // loading it again (saved by this version) changes nothing more
         store.Update(c.Id, x => x.Messages.AddRange(Look(6, a)));
-        store.Save();
+        store.SaveNow();
         var again = new ConversationStore().Find(c.Id)!;
         Assert.Equal(4, Pictures(chat.RequestMessages(again.Messages)));
     }

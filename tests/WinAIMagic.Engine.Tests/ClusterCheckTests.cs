@@ -44,6 +44,14 @@ public class ClusterCheckTests : EngineTest
     }
 
     [Fact]
+    public void StrangeNumbersAreZero()
+    {
+        foreach (var bad in new[] { "inf", "Infinity", "nan", "1e30", "-5", "x", "" }) Assert.Equal(0, ClusterController.Gigabytes(bad));
+        Assert.Equal(0, ClusterController.Gigabytes(null));
+        Assert.Equal(127.8, ClusterController.Gigabytes("127.8"));
+    }
+
+    [Fact]
     public void ReachableAsksThePortForReal()
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);

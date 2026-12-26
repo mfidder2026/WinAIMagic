@@ -6,6 +6,7 @@ keywords: shortcut keyboard key F1
 | Key | What |
 |---|---|
 | Ctrl+N | New conversation |
+| Ctrl+. | Stop the answer in this conversation |
 | Ctrl+Shift+F | Search all conversations |
 | Enter | Send a message |
 | Shift+Enter | New line in your message |

@@ -41,4 +41,33 @@ public sealed class LoopGuardTests : StudioTest
         // the second engine gets the DRY sampler for every piece of writing
         Assert.All(Model.Requests, r => Assert.Equal(0.8, r.Body["dry_multiplier"]!.GetValue<double>()));
     });
+
+    [Fact]
+    public void ATableIsNoLoop()
+    {
+        Assert.Null(LocalModel.LoopStart(string.Concat(Enumerable.Repeat("| Eis | Uitleg | Status |\n|------------------|------------------|----------|\n| a | b | c |\n\n", 5))));
+        const string row = "| Nog niet beoordeeld door de beheerder | n.v.t. | open |\n";
+        Assert.Null(LocalModel.LoopStart(string.Concat(Enumerable.Repeat(row, 4))));
+        Assert.NotNull(LocalModel.LoopStart(string.Concat(Enumerable.Repeat(row, 8))));
+    }
+
+    /// <summary>A rewrite that repeats itself, or is stopped, leaves the text as it was.</summary>
+    [Fact]
+    public Task ALoopingRewritePutsTheOldTextBack() => UiThread.Run(async () =>
+    {
+        Studio.NewDocument("Tekst");
+        Studio.Text = "# Een\n\nEerste tekst.\n";
+        Model.Answer = (_, _) => "# Een\n\n" + Loop + Loop + Loop + Loop + Loop;
+        Studio.Apply(QuickAction.Improve);
+        await WaitUntilDone();
+        Assert.Equal("# Een\n\nEerste tekst.\n", Studio.Text);
+        Assert.Null(Studio.Previous);
+        Assert.Contains("herhalen", Studio.Problem);
+
+        Model.Answer = (_, _) => { Studio.Stop(); return "# Een\n\nHalf"; };
+        Studio.Apply(QuickAction.Improve);
+        await WaitUntilDone();
+        Assert.Equal("# Een\n\nEerste tekst.\n", Studio.Text);
+        Assert.Null(Studio.Previous);
+    });
 }

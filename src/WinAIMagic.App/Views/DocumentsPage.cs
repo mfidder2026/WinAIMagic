@@ -344,7 +344,7 @@ internal sealed class DocumentSidePanel
     private void ToggleHeavy()
     {
         var state = app.EngineState;
-        if (state.IsActive && state.Status != Engine.EngineStatus.Failed) app.StopEngine();
+        if (state.IsActive && state.Status != Engine.EngineStatus.Failed) app.WhenModelMayStop(app.StopEngine);
         else app.StartEngine();
     }
 

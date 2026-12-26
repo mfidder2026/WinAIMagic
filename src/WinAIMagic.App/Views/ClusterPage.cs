@@ -205,7 +205,7 @@ public sealed class ClusterPage : IPage
         var ready = app.Host.Store.StatusOf(m.Id).HeadersAvailable;
         var dot = new Ellipse { Width = 10, Height = 10, Fill = Theme.FamilyGradient(m.Family) };
         Button action = ready
-            ? Ui.Btn(L("Kies"), () => app.Select(m.Id), null, Theme.Accent)
+            ? Ui.Btn(L("Kies"), () => app.WhenModelMayStop(() => app.Select(m.Id)), null, Theme.Accent)
             : Ui.Btn(L("Naar Modellen"), () => app.Pane = new Pane(PaneKind.Models));
         return Ui.Row("auto,*,auto", 10, dot, Ui.V(1, Ui.Label(m.Name, 14, Theme.Primary, FontWeights.SemiBold), Ui.Caption(LKey(m.Summary))), action);
     }

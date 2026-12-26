@@ -35,7 +35,9 @@ public sealed partial class Composer : Grid
         AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 218, FontSize = 14, FontFamily = Theme.Text, BorderThickness = new Thickness(0),
         Padding = new Thickness(0, 2, 0, 4), MinHeight = 28, AllowDrop = false, VerticalAlignment = VerticalAlignment.Top,
     };
-    private readonly List<Attachment> attachments = [];
+    /// <summary>What was typed and added in this conversation and not sent.</summary>
+    private ChatDraft draft = new();
+    private List<Attachment> attachments => draft.Attachments;
     private readonly StackPanel thumbs = Ui.H(8);
     private readonly TextBlock imageNote = Ui.Caption(color: Theme.Solid(Theme.Amber));
     private readonly ScrollViewer thumbsHost;
@@ -51,8 +53,6 @@ public sealed partial class Composer : Grid
     private string waitingShown = "";
     /// <summary>The send button puts a message in the queue (the model works).</summary>
     private bool sendQueues;
-    /// <summary>A question sent while the model is not loaded: it loads first, and the question goes when it is there.</summary>
-    private bool waitingForModel;
     /// <summary>The text before speaking started: what is heard comes after it.</summary>
     private string beforeSpeaking = "";
     private readonly ToggleButton think, web, folder;
@@ -78,7 +78,11 @@ public sealed partial class Composer : Grid
         box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
         ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Auto);
         Automation.SetName(box, L("Bericht"));
-        box.TextChanged += (_, _) => Refresh();
+        box.TextChanged += (_, _) =>
+        {
+            if (box.Text != draft.Text) (draft.Text, draft.Notice) = (box.Text, null);
+            Refresh();
+        };
         box.PreviewKeyDown += (_, e) =>
         {
             if (e.Key != Windows.System.VirtualKey.Enter || Down(Windows.System.VirtualKey.Shift)) return;
@@ -112,7 +116,7 @@ public sealed partial class Composer : Grid
 
         send = Ui.Btn("", Send, Glyph.Up, Theme.Accent);
         stop = Ui.Btn("", () => { if (conversation is { } id) app.Chat.Stop(id); }, Glyph.Stop, Colors.White);
-        foreach (var (b, name) in new[] { (send, L("Versturen")), (stop, L("Stop")) })
+        foreach (var (b, name) in new[] { (send, L("Versturen")), (stop, L("Stop (Ctrl+.)")) })
         {
             b.Width = b.Height = 32;
             b.Padding = new Thickness(0);
@@ -198,12 +202,15 @@ public sealed partial class Composer : Grid
         Focus();
     }
 
-    /// <summary>Another conversation: its own empty field.</summary>
+    /// <summary>Another conversation: with what was typed there and not sent.</summary>
     public void Reset(Guid? id)
     {
+        draft.Text = box.Text;
         conversation = id;
-        box.Text = "";
-        attachments.Clear();
+        draft = id is { } c ? ChatDraft.Of(c) : new ChatDraft();
+        box.Text = draft.Text;
+        box.SelectionStart = box.Text.Length;
+        waitingShown = "?";
         triedImage = false;
         ShowAttachments();
     }
@@ -216,7 +223,7 @@ public sealed partial class Composer : Grid
     private bool HasInput => box.Text.Trim().Length > 0 || attachments.Count > 0;
 
     /// <summary>While the model works a message can be sent too: it waits (ChatClient.Queued) and goes with the next step.</summary>
-    private bool CanSend => (ModelThere || Working) && !waitingForModel && HasInput
+    private bool CanSend => (ModelThere || Working) && !draft.WaitingForModel && HasInput
         && (attachments.Count == 0 || app.Host.WhyNoImages == null);
 
     /// <summary>The waiting messages above the field; and when the model stopped without taking them (Stop, an error), they go back
@@ -289,8 +296,8 @@ public sealed partial class Composer : Grid
             image.Tip(noImages ?? L("Afbeelding toevoegen"));
         }
         bool tell = noImages != null && (triedImage || attachments.Count > 0);
-        imageNote.SetIfChanged(tell ? noImages! : "");
-        imageNote.Show(tell);
+        imageNote.SetIfChanged(tell ? noImages! : draft.Notice ?? "");
+        imageNote.Show(tell || draft.Notice != null);
         mic.Show(s.FeatureVoice);
         var speech = Speech.Shared;
         var listening = speech.Listening;
@@ -301,7 +308,7 @@ public sealed partial class Composer : Grid
             : speech.Understanding ? L("Verstaan…")
             : app.SpeechDownload is { } fraction ? L($"Het spraakmodel wordt gedownload: {fraction:P0}")
             : L("Inspreken (verstaan op deze pc)"));
-        loading.Show(waitingForModel);
+        loading.Show(draft.WaitingForModel);
         bool working = Working;
         ShowWaiting(working);
         send.Show(!working || HasInput);
@@ -345,9 +352,12 @@ public sealed partial class Composer : Grid
             return;
         }
         beforeSpeaking = box.Text.Length == 0 ? "" : box.Text.TrimEnd() + " ";
+        var asked = draft;
         // a pause of two seconds after speaking: the question is done, and it goes by itself
         _ = speech.StartListening((heard, done) => app.Ui.TryEnqueue(() =>
         {
+            // another conversation on screen by now: it waits in the field where it was spoken
+            if (asked != draft) { asked.Text = beforeSpeaking + heard; return; }
             box.Text = beforeSpeaking + heard;
             box.SelectionStart = box.Text.Length;
             if (done) Send();
@@ -369,26 +379,31 @@ public sealed partial class Composer : Grid
         {
             // the model is at work: this waits, and goes with its next step
             app.Chat.Queue(box.Text.Trim(), [.. attachments], id);
-            box.Text = "";
-            attachments.Clear();
-            ShowAttachments();
+            Clear(draft);
             Refresh();
             return;
         }
         if (app.Store.Find(id) is { StudioRole: not null } member)
         {
             // the Studio's director or an agent goes on in its role; the text stays in the field until both engines are there
-            var (said, images) = (box.Text.Trim(), attachments.ToList());
-            waitingForModel = true;
+            var (said, images, mine) = (box.Text.Trim(), attachments.ToList(), draft);
+            mine.Text = box.Text;
+            mine.WaitingForModel = true;
             Refresh();
-            bool gone = await app.SendToTeam(said, images, member);
-            waitingForModel = false;
+            bool gone;
+            try { gone = await app.SendToTeam(said, images, member); }
+            finally { mine.WaitingForModel = false; }
             if (gone)
             {
-                if (box.Text.Trim() == said) box.Text = "";
-                attachments.RemoveAll(images.Contains);
-                ShowAttachments();
-                sent();
+                if (mine.Text.Trim() == said) mine.Text = "";
+                mine.Attachments.RemoveAll(images.Contains);
+                // (another conversation may be on screen by now)
+                if (mine == draft)
+                {
+                    box.Text = mine.Text;
+                    ShowAttachments();
+                    sent();
+                }
             }
             Refresh();
             return;
@@ -396,19 +411,37 @@ public sealed partial class Composer : Grid
         if (!app.EngineState.IsRunning)
         {
             // load the model first; the question waits in the field and goes as soon as the model is there
-            waitingForModel = true;
+            var mine = draft;
+            mine.Text = box.Text;
+            mine.WaitingForModel = true;
             Refresh();
-            bool ready = await app.EnsureModelForChat();
-            waitingForModel = false;
+            bool ready;
+            try { ready = await app.EnsureModelForChat(); }
+            finally { mine.WaitingForModel = false; }
             Refresh();
-            if (ready) Send();
+            if (!ready) return;
+            if (mine == draft) Send();
+            // the user looks at another conversation meanwhile: the question goes in its own
+            else if (!mine.IsEmpty && app.Store.Find(id) != null && !app.Chat.IsBusy(id) && (mine.Attachments.Count == 0 || app.Host.WhyNoImages == null))
+            {
+                app.Send(mine.Text.Trim(), [.. mine.Attachments], id);
+                Clear(mine);
+            }
             return;
         }
         app.Send(box.Text.Trim(), [.. attachments], id);
-        box.Text = "";
-        attachments.Clear();
-        ShowAttachments();
+        Clear(draft);
         sent();
+    }
+
+    private void Clear(ChatDraft d)
+    {
+        d.Text = "";
+        d.Notice = null;
+        d.Attachments.Clear();
+        if (d != draft) return;
+        box.Text = "";
+        ShowAttachments();
     }
 
     // MARK: - images
@@ -435,13 +468,24 @@ public sealed partial class Composer : Grid
 
     public async Task Add(string path)
     {
-        if (await ImageScaler.MakeAsync(path) is { } a) Attach(a);
+        var mine = draft;
+        if (await ImageScaler.MakeAsync(path) is { } a) Attach(a, mine);
+        else NoImage(path, mine);
     }
 
-    private void Attach(Attachment a)
+    private void NoImage(string path, ChatDraft mine)
     {
-        if (RefuseImage()) return;
-        attachments.Add(a);
+        var name = System.IO.Path.GetFileName(path);
+        mine.Notice = L($"{name} is geen afbeelding. Zet andere bestanden in de werkmap van dit gesprek; het model kan ze daar lezen.");
+        Refresh();
+    }
+
+    /// <summary>In the conversation it was meant for: making it small takes a moment, and another one may be on screen by then.</summary>
+    private void Attach(Attachment a, ChatDraft mine)
+    {
+        if (mine == draft && RefuseImage()) return;
+        mine.Attachments.Add(a);
+        mine.Notice = null;
         ShowAttachments();
         Refresh();
     }
@@ -471,7 +515,14 @@ public sealed partial class Composer : Grid
         if (!Settings.Shared.Vision) return false;
         if (v.Contains(StandardDataFormats.StorageItems))
         {
-            var files = (await v.GetStorageItemsAsync()).OfType<StorageFile>().Where(f => ImageTypes.Contains(f.FileType.ToLowerInvariant())).ToList();
+            var mine = draft;
+            var items = await v.GetStorageItemsAsync();
+            var files = items.OfType<StorageFile>().Where(f => ImageTypes.Contains(f.FileType.ToLowerInvariant())).ToList();
+            if (files.Count == 0 && items.Count > 0)
+            {
+                NoImage(items[0].Name, mine);
+                return true;
+            }
             if (files.Count > 0)
             {
                 foreach (var f in files) await Add(f.Path);
@@ -479,12 +530,13 @@ public sealed partial class Composer : Grid
             }
         }
         if (v.Contains(StandardDataFormats.Text) || !v.Contains(StandardDataFormats.Bitmap)) return false;
+        var asked = draft;
         var reference = await v.GetBitmapAsync();
         using var stream = await reference.OpenReadAsync();
         var bytes = new byte[stream.Size];
         await stream.ReadAsync(bytes.AsBuffer(), (uint)bytes.Length, InputStreamOptions.None);
         if (await ImageScaler.MakeAsync(bytes, L("Geplakt")) is not { } a) return false;
-        Attach(a);
+        Attach(a, asked);
         return true;
     }
 

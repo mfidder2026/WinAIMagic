@@ -379,7 +379,7 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
         documentHost?.Dispose();
         TeamEngines.Dispose();
         Settings.PropertyChanged -= OnSetting;
-        Store.Save();
+        Store.SaveNow();
         Host.Dispose();
     }
 }

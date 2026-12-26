@@ -261,11 +261,13 @@ public static class LocalModel
             int end = text.IndexOf('\n', start);
             if (end < 0) end = text.Length;
             var line = text[start..end].Trim().TrimStart('-', '*', ' ').Trim();
-            if (line.Length >= minLength)
+            // a table's ruled line is the same in every table, and rows of a table may be alike too
+            bool row = line.StartsWith('|');
+            if (line.Length >= minLength && !(row && line.All(c => "|-: ".Contains(c))))
             {
                 if (!seen.TryGetValue(line, out var at)) seen[line] = at = [];
                 at.Add(start);
-                if (at.Count >= times) return at[1];
+                if (at.Count >= (row ? times * 2 : times)) return at[1];
             }
             start = end + 1;
         }

@@ -439,6 +439,20 @@ public class SmallPcTests : EngineTest
 
     private static MemoryPlan PlanAt(SystemInfo s, int context) => MemoryPlanner.Plan(QwenIndex, s, context, false);
 
+    /// <summary>Unsigned numbers below zero become enormous: with nothing free the plan must still say that it does not fit.</summary>
+    [Fact]
+    public void APlanWithAlmostNoMemoryLeft()
+    {
+        foreach (ulong mb in new ulong[] { 0, 1, 500, 2_000, 4_000 })
+            foreach (int vram in new[] { 0, 8 })
+            {
+                var s = Pc(vram) with { RamTotal = mb << 20, RamAvailable = mb << 20, VramTotal = Math.Min((ulong)vram << 30, mb << 20), VramFree = vram == 0 ? null : Math.Min((ulong)vram << 30, mb << 20) };
+                var p = PlanAt(s, 8192);
+                Assert.False(p.FitsInMemory, $"{mb} MB, card {vram}");
+                Assert.True(p.ExpertCache < 1UL << 40, $"{mb} MB, card {vram}: {p.ExpertCache}");
+            }
+    }
+
     /// <summary>A large card next to 16 GB of RAM still does best with the larger model, which reads little from the SSD there.</summary>
     [Theory]
     [InlineData(16)]

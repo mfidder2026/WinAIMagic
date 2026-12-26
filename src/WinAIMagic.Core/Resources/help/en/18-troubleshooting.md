@@ -20,7 +20,10 @@ keywords: battery charger energy saver heat log page log file error message did 
 Say "go on", or give a hint. For work in a folder a short note in WINAIMAGIC.md helps.
 
 ## A download fails
-Press **Download** again: the download goes on where it was. When the card says there is a newer version, use **Update**.
+Press **Download** again: the download goes on where it was. When the card says there is a newer version, use **Update**. When a file arrived damaged, **Download** fetches that file again.
+
+## Conversations or tasks could not be read
+The app then starts empty and throws nothing away: the old file is beside it with `.bad` after its name. The message names the place.
 
 ## A system change did not work
 - The model says afterwards which step failed; it is also shown with the steps in the conversation.

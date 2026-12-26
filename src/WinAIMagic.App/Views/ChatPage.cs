@@ -60,7 +60,8 @@ public sealed class ChatPage : IPage
     private string bannerKey = "";
     private string? summaryText;
     private bool pinned = true, jumpQueued;
-    private double lastOffset;
+    private ChatPlace last;
+    private readonly Button toEnd;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? noticeTimer;
 
     public FrameworkElement View => outer;
@@ -110,6 +111,14 @@ public sealed class ChatPage : IPage
         root.Children.Add(scroller.At(1));
         empty = BuildEmpty();
         root.Children.Add(empty.At(1));
+        toEnd = Ui.Btn(L("Naar het einde"), () => { SetPinned(true); FollowEnd(); }, Glyph.ChevronDown);
+        toEnd.HorizontalAlignment = HorizontalAlignment.Center;
+        toEnd.VerticalAlignment = VerticalAlignment.Bottom;
+        toEnd.Margin = new Thickness(0, 0, 0, 10);
+        toEnd.CornerRadius = new CornerRadius(16);
+        toEnd.Background = new SolidColorBrush(Theme.Rgb(0x2A, 0x2D, 0x48));
+        toEnd.Show(false);
+        root.Children.Add(toEnd.At(1));
 
         // what stands between the messages and the input
         noticeBanner = Banner(noticeText, Theme.Amber);
@@ -126,8 +135,7 @@ public sealed class ChatPage : IPage
 
         Composer = new Composer(app, () =>
         {
-            pinned = true;
-            list.StickToEnd = true;
+            SetPinned(true);
             FollowEnd();
         });
         root.Children.Add(Composer.At(8));
@@ -254,16 +262,18 @@ public sealed class ChatPage : IPage
 
     private void OnScrolled()
     {
-        double offset = scroller.VerticalOffset, left = scroller.ScrollableHeight - offset;
-        if (left <= 24) SetPinned(true);
-        else if (offset < lastOffset - 1) SetPinned(false);
-        lastOffset = offset;
+        var now = Place;
+        SetPinned(ChatPlace.Follows(pinned, last, now));
+        last = now;
     }
+
+    private ChatPlace Place => new(scroller.VerticalOffset, scroller.ViewportHeight, scroller.ExtentHeight);
 
     private void SetPinned(bool on)
     {
         pinned = on;
         list.StickToEnd = on;
+        toEnd.Show(!on && scroller.Visibility == Visibility.Visible);
     }
 
     private void FollowEnd()
@@ -293,7 +303,7 @@ public sealed class ChatPage : IPage
             if (still == 0)
             {
                 scroller.ChangeView(null, to, null, true);
-                lastOffset = to;
+                last = Place with { Top = to };
             }
             await Task.Delay(50);
         }
@@ -318,13 +328,15 @@ public sealed class ChatPage : IPage
             visible.Clear();
             list.Reset();
             SetPinned(true);
-            lastOffset = 0;
+            last = default;
             Composer.Reset(c?.Id);
-            noticeBanner.Show(false);
+            noticeUntil = default;
         }
         bool has = c is { Messages.Count: > 0 };
         empty.Show(!has);
         scroller.Show(has);
+        toEnd.Show(has && !pinned);
+        UpdateNotice();
         if (has) UpdateList(c!);
         if (has && app.GoTo is { } goTo && goTo.Conversation == c!.Id) _ = GoToMessage(goTo.Message);
         else emptyTitle.SetIfChanged(app.Host.SelectedModel?.Name ?? "WinAIMagic");
@@ -472,14 +484,26 @@ public sealed class ChatPage : IPage
 
     private void ShowNotice(string text)
     {
-        noticeText.Text = text;
-        noticeBanner.Show(true);
+        noticeSaid = text;
+        noticeUntil = DateTime.UtcNow.AddSeconds(12);
+        UpdateNotice();
         noticeTimer?.Stop();
         noticeTimer = app.Ui.CreateTimer();
         noticeTimer.IsRepeating = false;
-        noticeTimer.Interval = TimeSpan.FromSeconds(12);
-        noticeTimer.Tick += (_, _) => noticeBanner.Show(false);
+        noticeTimer.Interval = TimeSpan.FromSeconds(12.1);
+        noticeTimer.Tick += (_, _) => UpdateNotice();
         noticeTimer.Start();
+    }
+
+    private string noticeSaid = "";
+    private DateTime noticeUntil;
+
+    /// <summary>What was just said, for a moment; and for as long as it lasts that the conversations cannot be saved.</summary>
+    private void UpdateNotice()
+    {
+        var text = app.Store.SaveProblem ?? (DateTime.UtcNow < noticeUntil ? noticeSaid : null);
+        if (text != null) noticeText.SetIfChanged(text);
+        noticeBanner.Show(text != null);
     }
 
     private void OpenFolder()
@@ -517,6 +541,9 @@ public sealed class ChatPage : IPage
         toggle.HorizontalAlignment = HorizontalAlignment.Stretch;
         toggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         var body = Ui.V(4, toggle);
+        // a long list scrolls, with the step at work in view: it took the room of the chat
+        var rows = Ui.V(4);
+        FrameworkElement? working = null;
         if (stepsOpen)
             foreach (var st in steps)
             {
@@ -529,8 +556,20 @@ public sealed class ChatPage : IPage
                 };
                 var text = Ui.Label(st.Title, 13, st.IsDone ? Theme.Secondary : null, wrap: true);
                 if (st.IsDone) text.TextDecorations = Windows.UI.Text.TextDecorations.Strikethrough;
-                body.Children.Add(Ui.Row("auto,*", 8, mark, text));
+                var row = Ui.Row("auto,*", 8, mark, text);
+                if (st == now) working = row;
+                rows.Children.Add(row);
             }
+        if (stepsOpen)
+        {
+            var scroll = new ScrollViewer { Content = rows, MaxHeight = 210, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, ZoomMode = ZoomMode.Disabled };
+            scroll.Loaded += (_, _) =>
+            {
+                if (working != null && scroll.ScrollableHeight > 0)
+                    scroll.ChangeView(null, working.TransformToVisual(rows).TransformPoint(default).Y - 90, null, true);
+            };
+            body.Children.Add(scroll);
+        }
         stepsHost.Child = new Border
         {
             Child = body, Padding = new Thickness(12, 8, 12, 8), CornerRadius = new CornerRadius(12),

@@ -4,7 +4,9 @@ icon: Chat
 keywords: aanvulling correctie wachtrij nu sturen typen terwijl gesprek vraag denken nadenken temperatuur systeemprompt context samenvatting ga door afbeelding plakken kopiëren stop nieuw gesprek verwijderen prullenbak schermafdruk screenshot meekijken geheugen onthouden zoeken code kleuren trager fout foutmelding herhaald vastlopen
 ---
 ## Een vraag stellen
-Typ je vraag onderin en druk op **Enter**. Met **Shift+Enter** begin je een nieuwe regel. Het antwoord verschijnt terwijl het model schrijft; **Stop** breekt het af.
+Typ je vraag onderin en druk op **Enter**. Met **Shift+Enter** begin je een nieuwe regel. Het antwoord verschijnt terwijl het model schrijft; **Stop** breekt het af (ook met Ctrl+.).
+
+Scrol je omhoog terwijl het model schrijft, dan blijft het gesprek staan waar je leest. Met **Naar het einde** loop je weer mee.
 
 Staat er nog geen model aan, dan start je vraag het vanzelf. Een ander model start je met één klik: klik op de knop met de modelnaam bovenaan en kies het, of druk op **Start dit model** op de kaart onder Modellen.
 
@@ -16,7 +18,9 @@ Werkt het model nog, dan kun je toch typen, zoals in Claude. **Enter** (of de pi
 
 ## Gesprekken beheren
 - **Nieuw gesprek**: **Nieuw gesprek** bovenaan de gesprekken in de zijbalk, het potlood bovenaan, of Ctrl+N. Er is geen maximum; de lijst scrolt.
-- **Verwijderen**: beweeg over een gesprek en klik op de prullenbak, of selecteer het en druk op Delete (ook met een rechtermuisklik). De app vraagt eerst of je het zeker weet. Een gesprek dat bezig is, stop je eerst.
+- **Verwijderen**: beweeg over een gesprek en klik op de prullenbak, of selecteer het en druk op Delete (ook met een rechtermuisklik). De app vraagt eerst of je het zeker weet. Een gesprek dat bezig is, stop je eerst. Een Studio-project neemt de gesprekken van zijn agents mee.
+- **Nog niet verstuurd**: tekst en afbeeldingen in het invoerveld blijven bij hun gesprek als je naar een ander gesprek gaat, zolang de app open is.
+- **Stoppen terwijl het model werkt**: de app vraagt het eerst als je het model stopt of WinAIMagic afsluit.
 - **Zoeken**: typ in **Zoek in alle gesprekken** in de zijbalk (Ctrl+Shift+F). De app zoekt in titels, vragen en antwoorden, ook op een half laatste woord; accenten en hoofdletters maken niet uit. Een klik opent het gesprek bij dat bericht. Gereedschapsuitvoer en gedachten doen niet mee. De zoekindex staat alleen op deze pc, en een verwijderd gesprek gaat er meteen uit.
 
 ## Geheugen

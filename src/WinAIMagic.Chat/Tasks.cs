@@ -158,10 +158,22 @@ public sealed class TaskStore
         try
         {
             if (System.IO.File.Exists(File))
-                tasks = JsonSerializer.Deserialize<List<ScheduledTask>>(System.IO.File.ReadAllBytes(File), Json) ?? [];
+                tasks = JsonSerializer.Deserialize<List<ScheduledTask>>(System.IO.File.ReadAllBytes(File), Json) ?? throw new JsonException("null");
         }
-        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { tasks = []; }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            // the next change would write a list without the user's tasks over it
+            tasks = [];
+            var bad = KeptFile.PutAside(File);
+            saveBlocked = bad == null;
+            LoadProblem = L($"De taken konden niet worden gelezen. Het bestand is bewaard als {bad ?? File}.");
+            AppLog.Error("taken", LoadProblem + " " + e.Message);
+        }
     }
+
+    private readonly bool saveBlocked;
+    /// <summary>The file could not be read: it is kept, and this says so to the user.</summary>
+    public string? LoadProblem { get; }
 
     public IReadOnlyList<ScheduledTask> Tasks { get { lock (sync) return [.. tasks.Select(t => t.Copy())]; } }
 
@@ -229,6 +241,7 @@ public sealed class TaskStore
 
     public void Save()
     {
+        if (saveBlocked) { Changed?.Invoke(); return; }
         byte[] data;
         lock (sync) data = JsonSerializer.SerializeToUtf8Bytes(tasks, Json);
         try

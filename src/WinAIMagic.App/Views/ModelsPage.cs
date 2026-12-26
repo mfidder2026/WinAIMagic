@@ -298,7 +298,7 @@ public sealed class ModelCard
         quick.IsEnabled = !selected && st.IsComplete;
         quick.Tip(selected ? L("Dit is het zware model.") : L("Het snelle model doet in Documenten het kleine werk: notities, spelling, korter maken."));
         roles.Children.Add(quick);
-        if (running) roles.Children.Add(Ui.Btn(L("Stop"), app.StopEngine, Glyph.Stop));
+        if (running) roles.Children.Add(Ui.Btn(L("Stop"), () => app.WhenModelMayStop(app.StopEngine), Glyph.Stop));
         else if (loading)
         {
             var busy = Ui.H(6, new ProgressRing { Width = 14, Height = 14, IsActive = true }, Ui.Label(L("Laden…"), 13, Theme.Secondary));
@@ -307,7 +307,7 @@ public sealed class ModelCard
         }
         else if (st.IsComplete)
         {
-            var start = Ui.Btn(L("Start dit model"), () => _ = app.StartModel(model.Id), Glyph.Play, family);
+            var start = Ui.Btn(L("Start dit model"), () => app.WhenModelMayStop(() => _ = app.StartModel(model.Id)), Glyph.Play, family);
             start.Tip(L("Laadt dit model; een ander model dat draait, stopt eerst."));
             roles.Children.Add(start);
         }

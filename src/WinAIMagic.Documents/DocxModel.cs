@@ -71,8 +71,9 @@ public sealed class StyleSheet
     {
         foreach (var s in Chain(id))
         {
-            if ((Number(HeadingName, s.Name) ?? Number(HeadingName, s.Id)) is int n) return n;
-            if (s.OutlineLevel is int o && o < 9) return o + 1;
+            // (a file can say anything here: "heading 0", "heading 12", an outline level of -3)
+            if ((Number(HeadingName, s.Name) ?? Number(HeadingName, s.Id)) is int n) return Math.Clamp(n, 1, 9);
+            if (s.OutlineLevel is int o and >= 0 and < 9) return o + 1;
             if (s.Name.Lower() is "title" or "subtitle") return null;
         }
         return null;
@@ -158,7 +159,7 @@ public sealed class NumberingReader
         var numPr = ppr?.Find("w:numPr");
         numPr ??= styles.Chain(ppr?.Find("w:pStyle")?.Val).FirstOrDefault(s => s.HasNumbering)?.Element.Find("w:pPr")?.Find("w:numPr");
         if (numPr?.Find("w:numId")?.Val is not string id || id == "0") return null;
-        int level = Str.ToInt(numPr.Find("w:ilvl")?.Val ?? "0") ?? 0;
+        int level = Math.Clamp(Str.ToInt(numPr.Find("w:ilvl")?.Val ?? "0") ?? 0, 0, 8);
         var format = _formats.GetValueOrDefault($"{id}/{level}") ?? "bullet";
         return (level, format != "bullet" && format != "none");
     }
@@ -240,7 +241,7 @@ public sealed class DocModel
             return b;
         }
         var level = Styles.HeadingLevel(id);
-        if (level == null && Str.ToInt(ppr?.Find("w:outlineLvl")?.Val) is int o && o < 9) level = o + 1;
+        if (level == null && Str.ToInt(ppr?.Find("w:outlineLvl")?.Val) is int o and >= 0 and < 9) level = o + 1;
         if (level is int found && !b.IsBlank)
         {
             b.Kind = BlockKind.Heading;

@@ -297,12 +297,14 @@ public sealed class ClusterController : IDisposable
             int i = a.IndexOf('=');
             if (i > 0) dict[a[..i]] = a[(i + 1)..];
         }
-        if (!dict.TryGetValue("ip", out var host) || host.Length == 0) return null;
-        static double Number(Dictionary<string, string> d, string key) =>
-            d.TryGetValue(key, out var s) && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
-        int effective = dict.TryGetValue("port", out var ps) && int.TryParse(ps, out var pv) ? pv : port > 0 ? port : DefaultPort;
-        return new Helper(name, dict.GetValueOrDefault("chip", "?"), Number(dict, "mem"), Number(dict, "gpu"), host, effective);
+        // any device on the network can say this: an address, and memory that exists ("inf" made the plan count on all of it)
+        if (!dict.TryGetValue("ip", out var host) || !System.Net.IPAddress.TryParse(host, out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork || host.Split('.').Length != 4) return null;
+        int effective = dict.TryGetValue("port", out var ps) && int.TryParse(ps, out var pv) && pv is > 0 and < 65536 ? pv : port > 0 ? port : DefaultPort;
+        return new Helper(name, dict.GetValueOrDefault("chip", "?"), Gigabytes(dict.GetValueOrDefault("mem")), Gigabytes(dict.GetValueOrDefault("gpu")), host, effective);
     }
+
+    internal static double Gigabytes(string? text) =>
+        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var g) && double.IsFinite(g) && g is > 0 and < 100_000 ? g : 0;
 
     private void Found(string? name, IReadOnlyDictionary<string, object> properties)
     {

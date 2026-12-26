@@ -86,4 +86,20 @@ public class WorkspaceFilesTests : ChatTest
         File.SetLastWriteTimeUtc(file, day);
         Assert.Equal(day, Assert.Single(WorkspaceFiles.List(dir).Entries).Modified);
     }
+
+    /// <summary>The panel draws again only when what it read differs.</summary>
+    [Fact]
+    public void TheFilesPanelSeesAChange()
+    {
+        var dir = NewFolder("kijk");
+        var sub = NewFolder(Path.Combine("kijk", "sub"));
+        File.WriteAllText(Path.Combine(sub, "a.txt"), "een");
+        var first = WorkspaceFiles.Look(dir, [sub, Path.Combine(dir, "weg")]);
+        Assert.True(first.Same(WorkspaceFiles.Look(dir, [sub])));
+        Assert.Equal(["a.txt"], first.Folders[sub].Entries.Select(e => e.Name));
+        Assert.False(first.Folders.ContainsKey(Path.Combine(dir, "weg")));
+        File.WriteAllText(Path.Combine(sub, "a.txt"), "een en twee");
+        Assert.False(first.Same(WorkspaceFiles.Look(dir, [sub])));
+        Assert.Empty(WorkspaceFiles.Look(Path.Combine(dir, "bestaat-niet"), []).Folders);
+    }
 }

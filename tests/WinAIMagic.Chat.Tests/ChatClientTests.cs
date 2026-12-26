@@ -615,6 +615,7 @@ public class AgentLoopTests : ChatTest
             HttpResponseMessage Round(Func<HttpResponseMessage> answer)
             {
                 // the request of the next round: what is on disk now
+                store.WaitForDisk();
                 var saved = System.Text.Json.JsonSerializer.Deserialize<List<Conversation>>(File.ReadAllBytes(Paths.ConversationsFile), ChatJson.Options)!;
                 var c = saved.First(x => x.Id == C.Id);
                 seen.Add((c.Messages.Count(m => m.Role == ChatRole.Tool), c.Messages.SelectMany(m => m.Activities).All(a => a.Done),
@@ -638,9 +639,9 @@ public class AgentLoopTests : ChatTest
     {
         var text = new string('x', 10_000);
         store.Update(C.Id, c => { for (int i = 0; i < 410; i++) c.Messages.Add(new ChatMessage { Role = i % 2 == 0 ? ChatRole.User : ChatRole.Assistant, Text = text }); });
-        store.Save();
+        store.SaveNow();
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        store.Save();
+        store.SaveNow();
         watch.Stop();
         var size = new FileInfo(Paths.ConversationsFile).Length;
         Assert.True(size > 4_000_000, $"{size}");
@@ -1454,7 +1455,7 @@ public class ConversationFileTests : ChatTest
         c.ContextTokens = 5;
         c.Summary = "S";
         c.SummaryUpTo = user.Id;
-        store.Save();
+        store.SaveNow();
 
         var json = JsonNode.Parse(File.ReadAllText(Paths.ConversationsFile))![0]!;
         foreach (var key in new[] { "id", "title", "messages", "workspace", "updated", "contextTokens", "summary", "summaryUpTo", "looksKept", "thinkingKept" })
@@ -1476,6 +1477,7 @@ public class ConversationFileTests : ChatTest
         Assert.Matches(@"^\d{4}-\d\d-\d\dT", json["updated"]!.GetValue<string>());
 
         // and back
+        store.WaitForDisk();
         var again = new ConversationStore();
         var c2 = again.Conversations[0];
         Assert.Equal(c.Id, c2.Id);
@@ -1493,7 +1495,7 @@ public class ConversationFileTests : ChatTest
         var older = new Conversation { Title = "oud", Updated = DateTimeOffset.UtcNow.AddDays(-2) };
         var newer = new Conversation { Title = "nieuw", Updated = DateTimeOffset.UtcNow };
         store.Conversations = [older, newer];
-        store.Save();
+        store.SaveNow();
         Assert.Equal("nieuw", new ConversationStore().Conversations[0].Title);
     }
 
@@ -1506,7 +1508,7 @@ public class ConversationFileTests : ChatTest
         Assert.Contains(".bad", store.LoadProblem);
         Assert.Single(store.Conversations);
         store.Conversations[0].Title = "nieuw";
-        store.Save();
+        store.SaveNow();
         Assert.Equal("{ dit is kapot", File.ReadAllText(Paths.ConversationsFile + ".bad"));
         Assert.Null(new ConversationStore().LoadProblem);
     }

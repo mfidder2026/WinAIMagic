@@ -11,7 +11,8 @@ public sealed class ModelStore : IDisposable
     /// <param name="OkHash">What the .ok beside the file says: null none, "" an empty one (its version unknown, trusted), else the sha256
     /// the file had when it was checked.</param>
     /// <param name="Sha">The catalog's sha256 values for this file; empty: nothing to compare with.</param>
-    public sealed record FileStatus(string Name, ulong Expected, ulong Have, string? OkHash = null, IReadOnlyList<string>? Sha = null)
+    /// <param name="Bad">The download found another sha256 than the catalog's: the file is there whole, and wrong.</param>
+    public sealed record FileStatus(string Name, ulong Expected, ulong Have, string? OkHash = null, IReadOnlyList<string>? Sha = null, bool Bad = false)
     {
         public double Fraction => Expected == 0 ? 0 : Math.Min(1, (double)Have / Expected);
         /// <summary>Checked, and of the version the catalog names.</summary>
@@ -21,7 +22,7 @@ public sealed class ModelStore : IDisposable
         public bool Stale => OkHash != null && (Have != Expected || OkHash.Length > 0 && Sha is { Count: > 0 } s && !s.Contains(OkHash, StringComparer.OrdinalIgnoreCase));
         /// <summary>Put in the folder by hand: the exact size is enough to use it (sha256 is checked by our own download). A file of
         /// another version still runs until the update.</summary>
-        public bool Complete => Verified || Stale || Have == Expected;
+        public bool Complete => !Bad && (Verified || Stale || Have == Expected);
     }
 
     public sealed record ModelStatus
@@ -169,7 +170,7 @@ public sealed class ModelStore : IDisposable
         string? ok = null;
         try { if (File.Exists(path + ".ok")) ok = File.ReadAllText(path + ".ok").Trim(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ok = ""; }
-        return new FileStatus(name, size, FileSize(path), ok, sha);
+        return new FileStatus(name, size, FileSize(path), ok, sha, File.Exists(path + ".bad"));
     }
 
     public static ulong FileSize(string path)

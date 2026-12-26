@@ -296,7 +296,16 @@ public sealed class DocumentStudio : INotifyPropertyChanged
         loaded = true;
         quiet = true;
         var json = AtomicFile.ReadUtf8(ProjectFile);
-        Project = (json != null ? DocumentProject.FromJson(json) : null) ?? new DocumentProject();
+        var known = json != null ? DocumentProject.FromJson(json) : null;
+        projectBlocked = false;
+        if (known == null && File.Exists(ProjectFile))
+        {
+            // opened as an empty project, the first field typed would write that over it
+            var bad = KeptFile.PutAside(ProjectFile);
+            projectBlocked = bad == null;
+            Problem = L($"De gegevens van dit project konden niet worden gelezen. Het bestand is bewaard als {bad ?? ProjectFile}.");
+        }
+        Project = known ?? new DocumentProject();
         quiet = false;
         Remember(Folder);
         Refresh();
@@ -311,18 +320,22 @@ public sealed class DocumentStudio : INotifyPropertyChanged
         Settings.Shared.DocumentFolder = path;
     }
 
+    private bool projectBlocked;
+
     private void SaveProject()
     {
+        if (projectBlocked) return;
         try
         {
             Directory.CreateDirectory(Folder);
             AtomicFile.Write(ProjectFile, Project.ToJson());
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Problem = L($"{Name(ProjectFile)} is niet bewaard: {e.Message}"); }
     }
 
     public void CreateProject(string name)
     {
+        if (!Save()) return;
         var clean = FileName(name);
         var path = Path.Combine(root, clean);
         for (int n = 2; Path.Exists(path); n++) path = Path.Combine(root, $"{clean} {n}");
@@ -339,7 +352,7 @@ public sealed class DocumentStudio : INotifyPropertyChanged
 
     public void Choose(string newFolder)
     {
-        Save();
+        if (!Save()) return;
         Folder = newFolder;
         loaded = false;
         Selected = null;
@@ -463,32 +476,51 @@ public sealed class DocumentStudio : INotifyPropertyChanged
                 }
                 catch (Exception) { throw failure; }
             default:
-                return AtomicFile.ReadUtf8(path) ?? throw failure;
+                return PlainText(path) ?? throw failure;
         }
+    }
+
+    /// A text file in the encoding it has: an older one of Windows is not always UTF-8. Null when it cannot be read or is no text.
+    private static string? PlainText(string path)
+    {
+        try { return Decoded(File.ReadAllBytes(path)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static string? Decoded(byte[] data)
+    {
+        bool wide = data.Length >= 2 && (data[0], data[1]) is (0xFF, 0xFE) or (0xFE, 0xFF);
+        return !wide && data.AsSpan(0, Math.Min(data.Length, 8192)).Contains((byte)0) ? null : WorkspaceFiles.Decode(data);
     }
 
     // MARK: - drafts
 
     public void Open(string path)
     {
-        Save();
-        // a draft in another encoding is refused: opened as empty, the next save would write that over it
-        if (AtomicFile.ReadUtf8(path) is not { } content)
+        Notes = [];
+        // what could not be saved stays on screen, with why: opening another one would lose it
+        if (!Save()) return;
+        // what cannot be read is refused: opened as empty, the next save would write that over it
+        byte[]? data = null;
+        try { data = File.ReadAllBytes(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        if (data == null || Decoded(data) is not { } content)
         {
             Problem = L($"Kan {Name(path)} niet lezen.");
             return;
         }
         Selected = path;
         SetText(content);
+        onDisk = (data, Text);
         Previous = null;
         Report = null;
-        Notes = [];
         Page = StudioPage.Draft;
     }
 
     /// An empty draft with what the project already knows, for writing it yourself.
     public void NewDocument(string name)
     {
+        if (!Save()) return;
         try
         {
             Create(name, DraftMarkdown(name, $"# {name}\n\n"));
@@ -532,6 +564,7 @@ public sealed class DocumentStudio : INotifyPropertyChanged
         AtomicFile.Write(path, markdown);
         Selected = path;
         SetText(markdown);
+        onDisk = (AtomicFile.Utf8.GetBytes(markdown), Text);
         Previous = null;
         Report = null;
         Page = StudioPage.Draft;
@@ -636,11 +669,33 @@ public sealed class DocumentStudio : INotifyPropertyChanged
         Save();
     }
 
-    public void Save()
+    /// The open draft as it was read or written last: the file's bytes, and the text that belongs to them.
+    private (byte[] Data, string Text)? onDisk;
+
+    /// Writes the draft when it was changed here; false when that failed, and `Problem` says why. A file that changed on disk
+    /// meanwhile (another editor, the model's own tools) is not lost: that version stays beside it under another name.
+    public bool Save()
     {
-        if (Selected == null) return;
-        try { AtomicFile.Write(Selected, Text); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        if (Selected is not { } file || onDisk?.Text == Text) return true;
+        try
+        {
+            var data = AtomicFile.Utf8.GetBytes(Text);
+            if (onDisk is { } known && File.Exists(file) && File.ReadAllBytes(file) is var now && !now.AsSpan().SequenceEqual(known.Data) && !now.AsSpan().SequenceEqual(data))
+            {
+                var other = Unique(Path.GetDirectoryName(file)!, L($"{Path.GetFileNameWithoutExtension(file)} (andere versie)"), NSPath.PathExtension(Name(file)));
+                AtomicFile.Write(other, now);
+                AddNote(L($"{Name(file)} was buiten de app gewijzigd; die versie staat nu in {Name(other)}."));
+                Refresh();
+            }
+            AtomicFile.Write(file, data);
+            onDisk = (data, Text);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Problem = L($"{Name(file)} is niet bewaard: {e.Message}");
+            return false;
+        }
     }
 
     public void Undo()
@@ -831,15 +886,38 @@ public sealed class DocumentStudio : INotifyPropertyChanged
             var material = role == ModelRole.Heavy && Attachments.Count > 0 ? await AttachmentText(ct) + "\n\n" : "";
             var (url, model) = await Endpoint(role, ct);
             Previous = Text;
+            bool writing = true;    // a last piece may still be on its way to this thread after a stop
             var system = Guide + ProjectNotes + "\n\n" + L("Je bewerkt een stuk van een document in Markdown. Volg de opdracht. Behoud de Markdown-opmaak: koppen, lijsten, tabellen, links en verwijzingen als [1]. Geef alleen de nieuwe tekst terug, zonder uitleg.");
             var user = material + L($"Opdracht: {instruction}") + "\n\n" + L("Tekst:") + "\n" + Quoted(old);
-            var answer = await LocalModel.CompleteAsync(url, model, system, user, thinking: role == ModelRole.Heavy ? 1500 : 0,
+            void PutBack()
+            {
+                Text = before;
+                Previous = null;
+            }
+            LocalModel.Result answer;
+            try
+            {
+                answer = await LocalModel.CompleteAsync(url, model, system, user, thinking: role == ModelRole.Heavy ? 1500 : 0,
                                                         maxTokens: Math.Max(1024, old.GraphemeCount()), temperature: 0.3,
-                                                        onText: live => Text = DraftSections.Replacing(before, range, DraftSections.Cleaned(live)), ct: ct);
+                                                        onText: live => { if (writing) Text = DraftSections.Replacing(before, range, DraftSections.Cleaned(live)); }, ct: ct);
+            }
+            catch (Exception)
+            {
+                // stopped or failed halfway: the text as it was, not the first words of the new one
+                writing = false;
+                PutBack();
+                throw;
+            }
+            writing = false;
+            if (answer.Looped)
+            {
+                PutBack();
+                throw new Zip.Failure(L("Het model begon zichzelf te herhalen; er is niets veranderd. Probeer het nog eens, of met een kleiner stuk tekst."));
+            }
             var fresh = DraftSections.Cleaned(answer.Text);
             if (fresh.Length == 0)
             {
-                Text = before;
+                PutBack();
                 throw new Zip.Failure(L("Het model gaf geen tekst terug; er is niets veranderd."));
             }
             // keep the separation with what follows
@@ -858,7 +936,7 @@ public sealed class DocumentStudio : INotifyPropertyChanged
     public void Make(string request, bool useWeb)
     {
         var ask = request.TrimWSNL();
-        if (ask.Length == 0) return;
+        if (ask.Length == 0 || !Save()) return;
         Run(ct => MakeSteps(ask, useWeb, ct));
     }
 

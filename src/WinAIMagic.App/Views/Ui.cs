@@ -213,6 +213,19 @@ public static class Ui
         return await dialog.ShowAsync();
     }
 
+    /// <summary>A question in a small window at the button that asks it: in Instellingen, which is a dialog itself, and Windows shows one
+    /// at a time.</summary>
+    public static void AskAt(FrameworkElement at, string title, string text, string yes, Action then)
+    {
+        var flyout = new Flyout { ShouldConstrainToRootBounds = true };
+        var go = Btn(yes, () => { flyout.Hide(); then(); }, null, Theme.Red);
+        var body = V(10, Bold(title, 14), Caption(text, Theme.Secondary, 13), H(8, Btn(L("Annuleren"), flyout.Hide), go));
+        ((TextBlock)body.Children[0]).TextWrapping = TextWrapping.Wrap;
+        body.MaxWidth = 320;
+        flyout.Content = body;
+        flyout.ShowAt(at);
+    }
+
     /// <summary>A dialog in the colours of the app.</summary>
     public static ContentDialog Dialog(AppState app)
     {

@@ -108,8 +108,8 @@ public sealed class ConnectorsTab
         if (s.IsRemote && s.Oauth != false && Uri.TryCreate(s.Url, UriKind.Absolute, out var u))
             Item(L("Uitloggen"), () => { McpOAuth.LogOut(u); Mcp.Stop(s.Name); notice.Text = L($"Uitgelogd bij {s.Name}."); });
         menu.Items.Add(new MenuFlyoutSeparator());
-        Item(L("Verwijderen"), () => Mcp.Remove(s.Name));
         var more = new Button { Content = Ui.Icon(Glyph.More, 14), Flyout = menu, Padding = new Thickness(8, 6, 8, 6) };
+        Item(L("Verwijderen"), () => Ui.AskAt(more, L($"De connector '{s.Name}' verwijderen?"), L("De instellingen ervan gaan weg."), L("Verwijderen"), () => Mcp.Remove(s.Name)));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, L("Meer"));
         var text = Ui.Caption(status);
         text.MaxLines = 2;

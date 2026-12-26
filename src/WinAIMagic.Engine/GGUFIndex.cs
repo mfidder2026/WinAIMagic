@@ -151,7 +151,25 @@ public sealed class GGUFIndex
         return index;
     }
 
+    private static readonly Dictionary<string, GGUFIndex> Known = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A header that was read is kept while its file is the same: each new plan, download step and choice of a model read it all
+    /// again. Load copies out of it, so what is kept does not change.</summary>
     private static GGUFIndex ReadShard(string path, ulong declared)
+    {
+        var file = new FileInfo(path);
+        var key = file.Exists ? $"{file.FullName} {declared} {file.Length} {file.LastWriteTimeUtc.Ticks}" : null;
+        lock (Known) if (key != null && Known.TryGetValue(key, out var hit)) return hit;
+        var read = ReadHeader(path, declared);
+        lock (Known)
+        {
+            if (Known.Count > 200) Known.Clear();
+            if (key != null) Known[key] = read;
+        }
+        return read;
+    }
+
+    private static GGUFIndex ReadHeader(string path, ulong declared)
     {
         // FileShare: a shard still being written by the download
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4 << 20);

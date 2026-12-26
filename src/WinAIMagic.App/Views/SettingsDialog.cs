@@ -225,13 +225,13 @@ public static class SettingsDialog
         // what the engine keeps of conversations on the SSD (SlotKeeper), with a button that frees it
         Button? clear = null;
         string ClearText() => L($"Wis ({Bytes(SlotKeeper.UsedBytes)})");
-        clear = Ui.Btn(ClearText(), () =>
+        clear = Ui.Btn(ClearText(), () => Ui.AskAt(clear!, L("Bewaarde gesprekken in de engine wissen?"), L("Je gesprekken zelf blijven; het model leest ze bij de volgende vraag opnieuw."), L("Wissen"), () =>
         {
             SlotKeeper.ClearAll();
             var text = ClearText();
             if (clear!.Content is StackPanel { Children: [.., TextBlock label] }) label.Text = text;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(clear, text);
-        });
+        }));
         clear.HorizontalAlignment = HorizontalAlignment.Right;
 
         return Tab(

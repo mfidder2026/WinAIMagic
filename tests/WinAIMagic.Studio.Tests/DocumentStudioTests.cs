@@ -871,16 +871,77 @@ public sealed class DocumentStudioTests : StudioTest
     }
 
     [Fact]
-    public void ADraftThatCannotBeReadIsNotOverwritten()
+    public void AFileThatCannotBeReadIsNotOpenedAsEmpty()
     {
-        var file = Path.Combine(Folder, "Latin.md");
-        byte[] bytes = [0x23, 0x20, 0xE9, 0xE9, 0x0A];
+        var file = Path.Combine(Folder, "Geen tekst.md");
+        byte[] bytes = [0x23, 0x00, 0xE9, 0xE9, 0x0A];
         File.WriteAllBytes(file, bytes);
         Studio.Open(file);
         Assert.NotNull(Studio.Problem);
         Assert.Null(Studio.Selected);
         Studio.Save();
         Assert.Equal(bytes, File.ReadAllBytes(file));
+
+        // an older file of Windows, not UTF-8: it opens, and looking at it does not rewrite it
+        var old = Path.Combine(Folder, "Oud.md");
+        byte[] latin = [0x43, 0x61, 0x66, 0xE9];
+        File.WriteAllBytes(old, latin);
+        Studio.Open(old);
+        Assert.Equal("Café", Studio.Text);
+        Assert.True(Studio.Save());
+        Assert.Equal(latin, File.ReadAllBytes(old));
+        Studio.Text = "Café twee";
+        Studio.Save();
+        Assert.Equal("Café twee", File.ReadAllText(old));
+        Assert.Single(Directory.GetFiles(Folder, "Oud*"));
+    }
+
+    [Fact]
+    public void AChangeMadeElsewhereIsKept()
+    {
+        Studio.NewDocument("Rapport");
+        var file = Studio.Selected!;
+        File.WriteAllText(file, "van een ander programma");
+        Studio.Text = "van hier";
+        Assert.True(Studio.Save());
+        Assert.Equal("van hier", File.ReadAllText(file));
+        var other = Path.Combine(Folder, Path.GetFileNameWithoutExtension(file) + " (andere versie).md");
+        Assert.Equal("van een ander programma", File.ReadAllText(other));
+        Assert.Contains(Studio.Notes, n => n.Contains("andere versie"));
+        Assert.Contains(other, Studio.Drafts);
+        // the next save is an ordinary one
+        Studio.Text = "nog eens";
+        Studio.Save();
+        Assert.Single(Directory.GetFiles(Folder, "*andere versie*"));
+    }
+
+    [Fact]
+    public void ASaveThatFailsIsToldAndTheTextStays()
+    {
+        Studio.NewDocument("Een");
+        var first = Studio.Selected!;
+        Studio.Text = "belangrijk";
+        using (new FileStream(first, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var second = Path.Combine(Folder, "Twee.md");
+            File.WriteAllText(second, "twee");
+            Studio.Open(second);
+            Assert.Contains("niet bewaard", Studio.Problem);
+            Assert.Equal(first, Studio.Selected);
+            Assert.Equal("belangrijk", Studio.Text);
+        }
+        Assert.True(Studio.Save());
+        Assert.Equal("belangrijk", File.ReadAllText(first));
+    }
+
+    [Fact]
+    public void AProjectFileThatCannotBeReadIsKept()
+    {
+        var file = Path.Combine(Folder, "project.json");
+        File.WriteAllText(file, "{ stuk");
+        var again = new DocumentStudio(Folder);
+        Assert.Contains("project.json.bad", again.Problem);
+        Assert.Equal("{ stuk", File.ReadAllText(file + ".bad"));
     }
 
     private static readonly byte[] Png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPjPAAAEAgEAVgP1AgAAAABJRU5ErkJggg==");

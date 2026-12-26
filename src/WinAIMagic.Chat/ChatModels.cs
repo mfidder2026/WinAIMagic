@@ -69,6 +69,17 @@ public sealed class ChatMessage
     [JsonIgnore]
     public bool IsHidden => Role == ChatRole.Tool || Role == ChatRole.System
         || (Role == ChatRole.Assistant && Text.Length == 0 && ToolCalls.Count > 0 && Activities.Count == 0);
+
+    /// <summary>As it is now, for the file: lists of its own, so the answer can go on while it is written.</summary>
+    internal ChatMessage Copy()
+    {
+        var m = (ChatMessage)MemberwiseClone();
+        m.Attachments = [.. Attachments];
+        m.ToolCalls = [.. ToolCalls];
+        m.Activities = [.. Activities.Select(a => a with { Images = a.Images == null ? null : [.. a.Images] })];
+        m.Sources = [.. Sources];
+        return m;
+    }
 }
 
 public sealed class Conversation : IJsonOnDeserializing
@@ -144,6 +155,18 @@ public sealed class Conversation : IJsonOnDeserializing
         LooksKept = true;
     }
 
+    /// <summary>As it is now, for the file.</summary>
+    internal Conversation Copy()
+    {
+        var c = (Conversation)MemberwiseClone();
+        c.Messages = [.. Messages.Select(m => m.Copy())];
+        c.Connectors = Connectors == null ? null : [.. Connectors];
+        c.Steps = Steps == null ? null : [.. Steps];
+        c.StudioWrites = StudioWrites == null ? null : [.. StudioWrites];
+        c.Notes = Notes == null ? null : new(Notes);
+        return c;
+    }
+
     /// <summary>The title in the chosen language while it is still the default.</summary>
     [JsonIgnore]
     public string DisplayTitle => Title == DefaultTitle ? LKey(DefaultTitle) : Title;
@@ -215,10 +238,9 @@ public sealed class ConversationStore
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
             // never overwrite what could not be read: it may be repaired by hand
-            var bad = file + ".bad";
-            try { File.Move(file, bad, true); }
-            catch (Exception m) when (m is IOException or UnauthorizedAccessException) { saveBlocked = true; }
-            LoadProblem = ChatTexts.ConversationsUnreadable(bad);
+            var bad = KeptFile.PutAside(file);
+            saveBlocked = bad == null;
+            LoadProblem = ChatTexts.ConversationsUnreadable(bad ?? file);
         }
     }
 
@@ -273,6 +295,9 @@ public sealed class ConversationStore
         lock (gate) return [.. Conversations.Where(fits)];
     }
 
+    /// <summary>A conversation and, when it is a Studio's director, its agents: what Delete takes away.</summary>
+    public IReadOnlyList<Guid> Team(Guid id) => [.. Where(c => c.Id == id || c.StudioLead == id).Select(c => c.Id)];
+
     public void Delete(Guid id)
     {
         List<Guid> gone;
@@ -283,13 +308,14 @@ public sealed class ConversationStore
             Conversations.RemoveAll(c => gone.Contains(c.Id));
             if (Conversations.Count == 0) Conversations = [new Conversation()];
             StartInLastFolder();
-            if (Selection == id) Selection = Conversations[0].Id;
+            if (Selection is { } now && gone.Contains(now)) Selection = Conversations[0].Id;
         }
         // what the engine had read of it goes too, and the server a command of it left running
         foreach (var one in gone)
         {
             SlotKeeper.ForgetAll(one);
             BackgroundPrograms.Stop(one);
+            ChatDraft.Forget(one);
         }
         Task.Run(() => { foreach (var one in gone) Search.Remove(one); });
         Save();
@@ -318,14 +344,67 @@ public sealed class ConversationStore
         Changed?.Invoke(id);
     }
 
+    /// <summary>Saves on a thread of its own: with long conversations making the file took long enough to hold up the window. What is
+    /// saved is the list as it is now; of several saves close together the newest is written.</summary>
     public void Save()
     {
-        if (saveBlocked) return;
-        byte[] data;
-        lock (gate) data = JsonSerializer.SerializeToUtf8Bytes(Conversations, ChatJson.Options);
-        try { AtomicFile.Write(Paths.ConversationsFile, data); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        lock (gate) lastSaved = DateTime.UtcNow;
+        lock (gate)
+        {
+            lastSaved = DateTime.UtcNow;
+            if (saveBlocked) return;
+            waiting = (Paths.ConversationsFile, [.. Conversations.Select(c => c.Copy())]);
+            if (writing) return;
+            writing = true;
+        }
+        _ = Task.Run(WriteWaiting);
+    }
+
+    /// <summary>Saves and waits until it is on the disk: when the app closes.</summary>
+    public void SaveNow()
+    {
+        Save();
+        WaitForDisk();
+    }
+
+    /// <summary>Until what was saved so far is written (or could not be).</summary>
+    public void WaitForDisk()
+    {
+        lock (gate) while (writing) Monitor.Wait(gate);
+    }
+
+    private (string File, List<Conversation> List)? waiting;
+    private bool writing;
+
+    /// <summary>The conversations could not be written (a full disk): the chat shows it until a save works again.</summary>
+    public string? SaveProblem { get; private set; }
+
+    private void WriteWaiting()
+    {
+        while (true)
+        {
+            (string File, List<Conversation> List) next;
+            lock (gate)
+            {
+                if (waiting is not { } w)
+                {
+                    writing = false;
+                    Monitor.PulseAll(gate);
+                    return;
+                }
+                (next, waiting) = (w, null);
+            }
+            string? problem = null;
+            try { AtomicFile.Write(next.File, JsonSerializer.SerializeToUtf8Bytes(next.List, ChatJson.Options)); }
+            catch (Exception e)
+            {
+                // nothing may end this loop: whoever waits for the disk would wait for good
+                problem = L($"De gesprekken konden niet worden bewaard: {e.Message}");
+            }
+            if (problem == SaveProblem) continue;
+            if (problem != null) AppLog.Error("gesprekken", problem);
+            SaveProblem = problem;
+            Changed?.Invoke(null);
+        }
     }
 
     private DateTime lastSaved = DateTime.MinValue;

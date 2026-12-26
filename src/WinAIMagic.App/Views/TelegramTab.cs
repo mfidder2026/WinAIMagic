@@ -82,8 +82,10 @@ public sealed class TelegramTab
         bot.Children.Clear();
         if (Service.Token != null)
         {
-            bot.Children.Add(Ui.Row("*,auto", 12, Ui.Label(L("Token staat in Windows Referentiebeheer."), 14, wrap: true),
-                Ui.Btn(L("Verwijder token"), () => { Service.SetToken(""); shown = "?"; Refresh(); })));
+            Button remove = null!;
+            remove = Ui.Btn(L("Verwijder token"), () => Ui.AskAt(remove, L("De token van de bot verwijderen?"), L("Telegram werkt dan niet meer, tot je hier weer een token plakt."), L("Verwijderen"),
+                () => { Service.SetToken(""); shown = "?"; Refresh(); }));
+            bot.Children.Add(Ui.Row("*,auto", 12, Ui.Label(L("Token staat in Windows Referentiebeheer."), 14, wrap: true), remove));
         }
         else
         {

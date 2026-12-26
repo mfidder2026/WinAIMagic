@@ -89,15 +89,50 @@ public class AnswerTimelineTests
     [Fact]
     public void Gist()
     {
-        Assert.Equal("regel een regel twee", AnswerPart.Gist("regel een\nregel twee", false));
-        // while thinking: the last lines one below the other, not one block that runs together
-        Assert.Equal("twee\ndrie\nvier\nvijf", AnswerPart.Gist("een\ntwee\n\n  drie\nvier\nvijf", true));
-        // the line being written keeps its end, an earlier long one its start
-        var live = AnswerPart.Gist(new string('b', 300) + "\n" + new string('a', 500) + "einde", true).Split('\n');
-        Assert.Equal(AnswerPart.GistWidth, live[0].Length);
-        Assert.EndsWith("…", live[0]);
-        Assert.EndsWith("einde", live[1]);
-        Assert.Equal(AnswerPart.GistWidth, live[1].Length);
+        Assert.Equal("regel een regel twee", AnswerPart.Gist("regel een\nregel twee"));
+    }
+
+    /// <summary>While the model thinks: the last lines of what it thinks now, as many as fit, each no wider than the card.</summary>
+    [Fact]
+    public void TheLiveGistOfALongThought()
+    {
+        Assert.Equal(["twee", "drie", "vier", "vijf"], LiveThought.Lines("een\ntwee\n\n  drie\nvier\nvijf", 40));
+        Assert.Empty(LiveThought.Lines("", 40));
+        Assert.Equal([20, 20, 5], LiveThought.Lines(new string('a', 45), 20).Select(l => l.Length));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var last = LiveThought.Lines(string.Concat(Enumerable.Range(0, 200_000).Select(i => $"woord{i} ")), 60);
+        Assert.EndsWith("woord199999", last[^1]);
+        Assert.Equal(4, last.Count);
+        Assert.True(watch.ElapsedMilliseconds < 1000);
+    }
+
+    /// <summary>A word that comes in changes the last line only: the lines above it keep their breaks.</summary>
+    [Fact]
+    public void LiveLinesKeepTheirPlace()
+    {
+        var text = "";
+        string? first = null;
+        int moved = 0;
+        for (int i = 0; i < 3000; i++)
+        {
+            text += (i == 0 ? "" : " ") + $"woord{i}é";
+            var lines = LiveThought.Lines(text, 60, 1000);
+            Assert.All(lines, l => Assert.True(l.Length <= 60));
+            Assert.EndsWith($"woord{i}é", lines[^1]);
+            if (first != null && lines[0] != first && !lines[0].StartsWith(first, StringComparison.Ordinal)) moved++;
+            first = lines[0];
+        }
+        Assert.True(moved < 12, $"{moved}");
+    }
+
+    /// <summary>A card that is being written does not become lower when a thought folds: what stands below would jump.</summary>
+    [Fact]
+    public void AnAnswerThatIsWrittenKeepsItsHeight()
+    {
+        Assert.Equal(100, AnswerPart.SteadyHeight(100, 0));
+        Assert.Equal(100, AnswerPart.SteadyHeight(60, 100));
+        Assert.Equal(130, AnswerPart.SteadyHeight(130, 100));
+        Assert.Equal(220, AnswerPart.SteadyHeight(60, 900));     // not endlessly
     }
 }
 

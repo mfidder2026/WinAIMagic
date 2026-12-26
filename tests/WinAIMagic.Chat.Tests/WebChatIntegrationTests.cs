@@ -413,7 +413,7 @@ public class WebChatIntegrationTests : ShareTest
         Assert.Equal(mine, Store.Current!.Workspace);
         await OnUi(() => Store.Delete(Store.Selection!.Value));
         Assert.Null(Store.Find(id)!.Workspace);
-        Store.Save();
+        Store.SaveNow();
         Assert.Null(new ConversationStore().Find(id)!.Workspace);   // nor after a restart
 
         // a folder the owner no longer shares is closed for the conversations that chose it too

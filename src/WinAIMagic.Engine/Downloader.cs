@@ -46,6 +46,14 @@ public sealed class Downloader
             File.Delete(path + ".ok");
             File.Delete(path);
         }
+        if (on.Bad)
+        {
+            // only a new download repairs it: hashing the same file again failed for good, and the app took it for complete
+            say(L($"{item.Name}: beschadigd, wordt opnieuw gedownload"));
+            File.Delete(path + ".ok");
+            File.Delete(path);
+            File.Delete(path + ".bad");
+        }
         string? lastError = null;
         for (int attempt = 1; attempt <= Attempts; attempt++)
         {
@@ -82,7 +90,9 @@ public sealed class Downloader
         if (ct.IsCancellationRequested) return false;
         if (!item.Sha256.Contains(got, StringComparer.OrdinalIgnoreCase))
         {
-            fail(L($"{item.Name}: de controlesom klopt niet ({got})"));
+            try { await File.WriteAllTextAsync(path + ".bad", got, ct); }
+            catch (OperationCanceledException) { return false; }
+            fail(L($"{item.Name}: beschadigd binnengekomen (de controlesom klopt niet). Klik nog eens op Download, dan wordt dit bestand opnieuw opgehaald."));
             return false;
         }
         // the hash is of the file as published, the stamp comes after it

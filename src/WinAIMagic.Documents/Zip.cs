@@ -15,7 +15,9 @@ public static class Zip
     public sealed class Failure(string text) : Exception(text);
 
     /// A template comes from elsewhere: a small file must not unpack into all memory.
-    private const long MaxTotalSize = 4L << 30;
+    private const long MaxTotalSize = 1L << 30;
+    /// The text parts are read into a tree of many times their size.
+    private const long MaxTextSize = 128L << 20;
 
     public static List<ZipEntry> Read(byte[] data)
     {
@@ -46,7 +48,8 @@ public static class Zip
             if (start + packed > data.Length) throw new Failure(L("Dit is geen geldig Word-bestand."));
             total += size;
             // one .NET array holds less than Swift's Data: too big for it is too big
-            if (total > MaxTotalSize || size > Array.MaxLength) throw new Failure(L("Dit Word-bestand is te groot om uit te pakken."));
+            bool isText = name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".rels", StringComparison.OrdinalIgnoreCase);
+            if (total > MaxTotalSize || size > (isText ? MaxTextSize : Array.MaxLength)) throw new Failure(L("Dit Word-bestand is te groot om uit te pakken."));
             byte[] content = method switch
             {
                 0 => data.AsSpan((int)start, (int)packed).ToArray(),

@@ -20,7 +20,10 @@ keywords: probleem fout werkt niet traag start niet startte niet vastgelopen geh
 Zeg "ga door", of geef een aanwijzing. Bij werk in een map helpt een korte notitie in WINAIMAGIC.md.
 
 ## Een download mislukt
-Druk nog eens op **Download**: de download gaat verder waar hij was. Zegt de kaart dat er een nieuwere versie is, gebruik dan **Update**.
+Druk nog eens op **Download**: de download gaat verder waar hij was. Zegt de kaart dat er een nieuwere versie is, gebruik dan **Update**. Kwam een bestand beschadigd binnen, dan haalt **Download** dat bestand opnieuw op.
+
+## Gesprekken of taken konden niet worden gelezen
+De app begint dan leeg en gooit niets weg: het oude bestand staat ernaast met `.bad` achter zijn naam. De melding noemt de plek.
 
 ## Een systeemwijziging is niet gelukt
 - Het model zegt na afloop welke stap mislukte; dat staat ook bij de stappen in het gesprek.

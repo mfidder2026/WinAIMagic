@@ -110,6 +110,28 @@ public class DocumentEngineTests
         Assert.Equal(root.Signature, again.Signature);
     }
 
+    /// <summary>A document can hold any number: a level below zero or above nine stopped the reading.</summary>
+    [Fact]
+    public void OddHeadingLevelsAreRead()
+    {
+        var pkg = new DocxPackage(Template());
+        var paragraphs = new[] { "-3", "0", "8", "9", "99" }.Select(o =>
+            $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"{o}\"/><w:numId w:val=\"1\"/></w:numPr><w:outlineLvl w:val=\"{o}\"/></w:pPr><w:r><w:t>kop {o}</w:t></w:r></w:p>");
+        var xml = Encoding.UTF8.GetString(pkg.Data(pkg.MainPart)!);
+        int at = xml.IndexOf('>', xml.IndexOf("<w:body", StringComparison.Ordinal)) + 1;
+        pkg.SetData(pkg.MainPart, Encoding.UTF8.GetBytes(xml[..at] + string.Concat(paragraphs) + xml[at..]));
+        var styles = Encoding.UTF8.GetString(pkg.Data("word/styles.xml")!);
+        at = styles.LastIndexOf("</w:styles>", StringComparison.Ordinal);
+        pkg.SetData("word/styles.xml", Encoding.UTF8.GetBytes(styles[..at]
+            + "<w:style w:type=\"paragraph\" w:styleId=\"Heading0\"><w:name w:val=\"heading 0\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"Heading42\"><w:name w:val=\"heading 42\"/></w:style>" + styles[at..]));
+        var model = new DocModel(new DocxPackage(pkg.ToData()));
+        Assert.InRange(model.Styles.HeadingLevel("Heading0")!.Value, 1, 9);
+        Assert.Null(model.Styles.HeadingLevel("Heading42"));     // no heading Word has
+        var outline = model.Outline();
+        Assert.Contains(outline, n => n.Title == "kop 0");
+        Assert.DoesNotContain(outline, n => n.Title is "kop -3" or "kop 9" or "kop 99");
+    }
+
     [Fact]
     public void TestOutlineOfTheTemplate()
     {

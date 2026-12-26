@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using WinAIMagic.Core.Support;
+using static WinAIMagic.Core.Support.Lang;
 
 namespace WinAIMagic.Engine;
 
@@ -112,6 +113,8 @@ public sealed class BenchmarkRunner
             while (host.Engine?.State.IsRunning != true)
             {
                 if (host.Engine?.State.Status == EngineStatus.Failed) break;
+                // stopped by the user: the next one (the start itself may first wait for something, so not in its first seconds)
+                if (host.Engine?.State.Status is EngineStatus.Stopped or EngineStatus.Stopping && (DateTime.UtcNow - started).TotalSeconds > 15) break;
                 if ((DateTime.UtcNow - started).TotalSeconds > 1800) break;
                 await Task.Delay(TimeSpan.FromSeconds(1));
             }
@@ -251,13 +254,18 @@ public sealed class BenchmarkRunner
         };
         req.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
         using var res = await http.SendAsync(req);
-        return ParseTimings(await res.Content.ReadAsStringAsync());
+        var answer = await res.Content.ReadAsStringAsync();
+        if (!res.IsSuccessStatusCode) throw new InvalidOperationException(L($"Engine gaf {(int)res.StatusCode}: {(answer.Length > 300 ? answer[..300] : answer)}"));
+        return ParseTimings(answer);
     }
+
+    /// <summary>Tests: an answer without its times counts as a failure (it was kept as 0 tokens/s).</summary>
+    internal static double DecodeSpeed(string json) => ParseTimings(json).DecodeTps;
 
     private static Timings ParseTimings(string json)
     {
         using var d = JsonDocument.Parse(json);
-        if (!d.RootElement.TryGetProperty("timings", out var t)) return default;
+        if (!d.RootElement.TryGetProperty("timings", out var t) || t.ValueKind != JsonValueKind.Object || !t.EnumerateObject().Any()) throw new InvalidOperationException(L("De engine gaf geen meetwaarden."));
         double D(string n) => t.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
         int I(string n) => t.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
         return new Timings(D("prompt_per_second"), I("prompt_n"), D("predicted_per_second"), I("predicted_n"));

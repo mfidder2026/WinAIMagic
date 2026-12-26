@@ -539,14 +539,14 @@ public sealed partial class StatusPill : Grid
                 bool on = active && app.Host.Engine?.Model?.Id == m.Id;
                 var item = new MenuFlyoutItem { Text = m.Name + "  " + m.TotalSize.GbShort(), Icon = Ui.Icon(on ? Glyph.Done : Glyph.Play), IsEnabled = !on };
                 var id = m.Id;
-                item.Click += (_, _) => _ = app.StartModel(id);
+                item.Click += (_, _) => app.WhenModelMayStop(() => _ = app.StartModel(id));
                 menu.Items.Add(item);
             }
         }
         if (active)
         {
             var stop = new MenuFlyoutItem { Text = L("Stop model"), Icon = Ui.Icon(Glyph.Stop) };
-            stop.Click += (_, _) => app.StopEngine();
+            stop.Click += (_, _) => app.WhenModelMayStop(app.StopEngine);
             menu.Items.Add(stop);
         }
         menu.Items.Add(new MenuFlyoutSeparator());
@@ -649,7 +649,7 @@ public sealed partial class EngineButton : Grid
         this.app = app;
         VerticalAlignment = VerticalAlignment.Center;
         start = Ui.Btn(L("Start"), app.StartEngine, Glyph.Play, Theme.Accent);
-        stop = Ui.Btn(L("Stop model"), app.StopEngine, Glyph.Stop);
+        stop = Ui.Btn(L("Stop model"), () => app.WhenModelMayStop(app.StopEngine), Glyph.Stop);
         Children.Add(start);
         Children.Add(stop);
         app.Watch(this, Update);

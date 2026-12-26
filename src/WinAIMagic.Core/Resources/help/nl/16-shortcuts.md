@@ -6,6 +6,7 @@ keywords: sneltoets toetsenbord shortcut F1
 | Toets | Wat |
 |---|---|
 | Ctrl+N | Nieuw gesprek |
+| Ctrl+. | Het antwoord in dit gesprek stoppen |
 | Ctrl+Shift+F | Zoeken in alle gesprekken |
 | Enter | Bericht versturen |
 | Shift+Enter | Nieuwe regel in je bericht |

@@ -39,7 +39,10 @@ public sealed class LogPage : IPage
     private readonly TextBlock saved = Ui.Caption("", size: 13);
     private readonly CheckBox onlyProblems = new() { Content = L("Alleen fouten en waarschuwingen"), MinWidth = 0 };
     private readonly List<string> lines = [];
-    private readonly Dictionary<string, (long Length, DateTime Written, int Errors)> seen = [];
+    /// <summary>The errors per log, counted off this thread and only over what is new: a running engine writes all the time.</summary>
+    private readonly Dictionary<string, int> errorsIn = [];
+    private readonly Dictionary<string, LogFollower> counters = [];
+    private bool counting;
     private string problemKey = "", tabKey = "", sourceId = "engine";
     private LogFollower? follower;
     private EngineStatus engineWas = EngineStatus.Stopped;
@@ -203,28 +206,38 @@ public sealed class LogPage : IPage
     private void UpdateTabs()
     {
         var sources = Sources();
-        foreach (var s in sources) Count(s);
-        var key = sourceId + "|" + string.Join("|", sources.Select(s => s.Id + seen.GetValueOrDefault(s.File).Errors + File.Exists(s.File))) + Settings.Shared.Language;
+        var key = sourceId + "|" + string.Join("|", sources.Select(s => s.Id + errorsIn.GetValueOrDefault(s.File) + File.Exists(s.File))) + Settings.Shared.Language;
         if (key == tabKey) return;
         tabKey = key;
         tabs.Children.Clear();
         foreach (var s in sources) tabs.Children.Add(Tab(s));
     }
 
-    /// <summary>The errors in a log, read again only when it changed.</summary>
-    private void Count(Source s)
+    /// <summary>The errors in each log: its end at first, then what came after it. One count at a time.</summary>
+    private async void Count()
     {
-        var info = new FileInfo(s.File);
-        if (!info.Exists) { seen.Remove(s.File); return; }
-        if (seen.TryGetValue(s.File, out var was) && was.Length == info.Length && was.Written == info.LastWriteTimeUtc) return;
-        int errors = new LogFollower(s.File).Poll().Lines.Count(l => Kind(s.Id, l) == LogKind.Error);
-        seen[s.File] = (info.Length, info.LastWriteTimeUtc, errors);
+        if (counting) return;
+        counting = true;
+        try
+        {
+            var sources = Sources();
+            var found = await Task.Run(() => sources.Select(s =>
+            {
+                if (!counters.TryGetValue(s.File, out var c)) counters[s.File] = c = new LogFollower(s.File);
+                var (reset, added) = c.Poll();
+                return (s.File, reset, Errors: added.Count(l => Kind(s.Id, l) == LogKind.Error));
+            }).ToList());
+            foreach (var (file, reset, errors) in found) errorsIn[file] = (reset ? 0 : errorsIn.GetValueOrDefault(file)) + errors;
+            UpdateTabs();
+        }
+        catch (Exception e) { App.Log(e); }
+        finally { counting = false; }
     }
 
     private Button Tab(Source s)
     {
         bool on = s.Id == sourceId, there = File.Exists(s.File);
-        int errors = seen.GetValueOrDefault(s.File).Errors;
+        int errors = errorsIn.GetValueOrDefault(s.File);
         var content = Ui.H(7, Ui.Icon(s.Icon, 13, on ? Theme.Solid(Theme.Rgb(0x9F, 0xB1, 0xFF)) : Theme.Secondary), Ui.Label(s.Title, 13, on ? Theme.Primary : Theme.Secondary));
         if (errors > 0) content.Children.Add(Ui.Badge(errors.ToString(AppLanguages.Current.Culture()), Glyph.Error, Theme.Pink));
         var b = new Button
@@ -259,6 +272,7 @@ public sealed class LogPage : IPage
     private void Follow()
     {
         if (follower == null) return;
+        Count();
         // the engine writes its log anew at every start
         var status = app.EngineState.Status;
         if (sourceId == "engine" && status == EngineStatus.Starting && engineWas != EngineStatus.Starting) follower.Restart();
@@ -270,7 +284,6 @@ public sealed class LogPage : IPage
         if (lines.Count > 4 * MaxRows) lines.RemoveRange(0, lines.Count - 4 * MaxRows);
         if (reset) Render();
         else Append(added);
-        UpdateTabs();
     }
 
     private IEnumerable<string> Visible() => (onlyProblems.IsChecked == true

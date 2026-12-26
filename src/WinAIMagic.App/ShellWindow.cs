@@ -78,9 +78,18 @@ public sealed partial class ShellWindow : Window
         // with tasks, a heartbeat or sharing on, closing the window leaves the app in the notification area; without, it quits as before
         AppWindow.Closing += (_, e) =>
         {
-            if (quitting || !app.HasBackgroundWork || !Settings.Shared.StayInTray) return;
-            e.Cancel = true;
-            HideToTray(stopModel: Settings.Shared.StopModelOnClose);
+            if (quitting) return;
+            if (app.HasBackgroundWork && Settings.Shared.StayInTray)
+            {
+                e.Cancel = true;
+                HideToTray(stopModel: Settings.Shared.StopModelOnClose);
+            }
+            else if (app.WorkInProgress != null)
+            {
+                // the question comes after this event: it runs a message loop of its own
+                e.Cancel = true;
+                DispatcherQueue.TryEnqueue(AskToQuit);
+            }
         };
         app.Changed += UpdateTray;
         Closed += (_, _) =>
@@ -133,6 +142,10 @@ public sealed partial class ShellWindow : Window
         var shortcut = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.N, Modifiers = Windows.System.VirtualKeyModifiers.Control };
         shortcut.Invoked += (_, e) => { app.NewConversation(); e.Handled = true; };
         root.KeyboardAccelerators.Add(shortcut);
+        // Ctrl+. stops the model in the conversation on screen
+        var stop = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = (Windows.System.VirtualKey)0xBE, Modifiers = Windows.System.VirtualKeyModifiers.Control };
+        stop.Invoked += (_, e) => { if (app.Pane is { Kind: PaneKind.Chat, Conversation: { } id }) { app.Chat.Stop(id); e.Handled = true; } };
+        root.KeyboardAccelerators.Add(stop);
         // F1: the help for the page on screen
         var f1 = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.F1 };
         f1.Invoked += (_, e) => { app.OpenHelpHere(); e.Handled = true; };
@@ -230,6 +243,8 @@ public sealed partial class ShellWindow : Window
         Settings.Shared.SystemCheckSeen = true;
         if (app.Store.LoadProblem is { } problem && Content.XamlRoot != null)
             await Ui.Ask(app, L("Gesprekken"), problem, null, close: L("Sluiten"));
+        if (app.Tasks.LoadProblem is { } lost && Content.XamlRoot != null)
+            await Ui.Ask(app, L("Taken"), lost, null, close: L("Sluiten"));
     }
 
     /// <summary>The window goes, the app stays in the notification area; the model stops unless something runs, so its memory is free again.</summary>
@@ -256,6 +271,17 @@ public sealed partial class ShellWindow : Window
     {
         quitting = true;
         Close();
+    }
+
+    private bool asking;
+
+    /// <summary>Quits; asks first when the model is at work.</summary>
+    private void AskToQuit()
+    {
+        if (asking) return;
+        asking = true;
+        try { if (app.MayQuit()) Quit(); }
+        finally { asking = false; }
     }
 
     /// <summary>The icon is there while tasks or a heartbeat are on, or while the window is hidden.</summary>
@@ -294,7 +320,7 @@ public sealed partial class ShellWindow : Window
         if (Settings.Shared.Heartbeat) items.Add(new(L("Nu controleren"), () => _ = app.RunHeartbeat(forced: true)));
         if (app.Chat.Busy) items.Add(new(L("Alles stoppen"), app.Chat.Stop));
         items.Add(TrayIcon.Item.Separator);
-        items.Add(new(L("WinAIMagic afsluiten"), Quit));
+        items.Add(new(L("WinAIMagic afsluiten"), AskToQuit));
         return items;
     }
 

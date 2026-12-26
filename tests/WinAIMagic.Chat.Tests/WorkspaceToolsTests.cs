@@ -35,6 +35,73 @@ public class WorkspaceToolsTests : ChatTest
         WorkspaceTools.Resolve("new/deeper/file.txt");
     }
 
+    /// <summary>The error at the end of a long build was cut off: now the start and the end stay, and it says how much is missing.</summary>
+    [Fact]
+    public async Task TheEndOfALongOutputIsKept()
+    {
+        var o = await Call("run_command", new JsonObject { ["command"] = "'BEGIN'; $l = 'x' * 99; (1..10000 | ForEach-Object { $l }) -join \"`n\"; 'fout: EINDE'" });
+        Assert.StartsWith("BEGIN", o);
+        Assert.Contains("fout: EINDE", o);
+        Assert.Contains("characters cut", o);
+        Assert.True(o.Length < 40_000, $"{o.Length}");
+    }
+
+    /// <summary>Memory stays bounded while a command writes on, and what is kept is exactly the start and the end.</summary>
+    [Fact]
+    public void AnOutputWithoutEndTakesNoMoreRoom()
+    {
+        var kept = new CommandOutput(1000);
+        for (int i = 0; i < 5000; i++) kept.Add(Encoding.UTF8.GetBytes($"regel {i}\n"));
+        var text = kept.Text();
+        Assert.StartsWith("regel 0\nregel 1\n", text);
+        Assert.EndsWith("regel 4998\nregel 4999\n", text);
+        Assert.True(text.Length < 2200, $"{text.Length}");
+        Assert.Contains("characters cut", text);
+        var whole = new CommandOutput(1000);
+        whole.Add("kort"u8);
+        Assert.Equal("kort", whole.Text());
+    }
+
+    [Fact]
+    public async Task ReadsInALargeFile()
+    {
+        var path = Path.Combine(dir, "groot.log");
+        File.WriteAllLines(path, Enumerable.Range(1, 300_000).Select(n => $"regel {n}"));
+        var middle = await Call("read_file", new JsonObject { ["path"] = "groot.log", ["offset"] = 250_000, ["limit"] = 2 });
+        Assert.Contains("250000\tregel 250000", middle);
+        Assert.Contains("250001\tregel 250001", middle);
+        Assert.DoesNotContain("regel 250002", middle);
+        var end = await Call("read_file", new JsonObject { ["path"] = "groot.log", ["tail"] = 3 });
+        Assert.Contains("regel 299999", end);
+        Assert.Contains("regel 300000", end);
+        Assert.DoesNotContain("regel 299998", end);
+        Assert.Contains("there is no line 400000", await Call("read_file", new JsonObject { ["path"] = "groot.log", ["offset"] = 400_000 }));
+    }
+
+    [Fact]
+    public async Task EditSaysWhatIsWrong()
+    {
+        File.WriteAllText(Path.Combine(dir, "a.txt"), "een\ntwee\n");
+        File.WriteAllBytes(Path.Combine(dir, "b.bin"), [1, 0, 2, 0, 3]);
+        Directory.CreateDirectory(Path.Combine(dir, "map"));
+        Task<string> Edit(string p, string old) => Call("edit_file", new JsonObject { ["path"] = p, ["old_text"] = old, ["new_text"] = "x" });
+        var answers = new[] { await Edit("a.txt", "drie"), await Edit("b.bin", "een"), await Edit("map", "een"), await Edit("weg.txt", "een") };
+        Assert.All(answers, a => Assert.StartsWith("Error:", a));
+        Assert.Contains("old_text is not in", answers[0]);
+        Assert.Equal(4, answers.Distinct().Count());
+        Assert.Equal("een\ntwee\n", File.ReadAllText(Path.Combine(dir, "a.txt")));
+    }
+
+    /// <summary>The end of a command is heard from Windows, not at the next look; one that closed its output and works on is waited for.</summary>
+    [Fact]
+    public async Task AShortCommandIsOverAtOnce()
+    {
+        var watch = Stopwatch.StartNew();
+        var o = await Call("run_command", new JsonObject { ["command"] = "Start-Sleep 1; exit 4" });
+        Assert.Contains("4", o);
+        Assert.True(watch.ElapsedMilliseconds >= 950);
+    }
+
     /// <summary>A negative tail or limit stopped the Mac app; here it gave an empty answer. Both are ignored now.</summary>
     [Fact]
     public async Task ANegativeTailOrLimitDoesNotStopTheApp()

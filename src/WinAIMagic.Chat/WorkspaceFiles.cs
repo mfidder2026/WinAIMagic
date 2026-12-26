@@ -34,6 +34,23 @@ public static class WorkspaceFiles
         return found.Count > MaxEntries ? (found.Take(MaxEntries).ToList(), found.Count - MaxEntries) : (found, 0);
     }
 
+    /// <summary>What the panel shows of the disk: each open folder that exists, with its entries.</summary>
+    public sealed record Snapshot(string Root, IReadOnlyDictionary<string, (IReadOnlyList<Entry> Entries, int More)> Folders)
+    {
+        public bool Same(Snapshot? other) => other != null && Root == other.Root && Folders.Count == other.Folders.Count
+            && Folders.All(f => other.Folders.TryGetValue(f.Key, out var o) && o.More == f.Value.More && o.Entries.SequenceEqual(f.Value.Entries));
+    }
+
+    /// <summary>Reads the folder and the open ones in it. Without any interface, so it can run away from the window's thread.</summary>
+    public static Snapshot Look(string root, IEnumerable<string> open)
+    {
+        var folders = new Dictionary<string, (IReadOnlyList<Entry>, int)>(StringComparer.OrdinalIgnoreCase);
+        if (Directory.Exists(root))
+            foreach (var folder in open.Prepend(root))
+                if (!folders.ContainsKey(folder) && Directory.Exists(folder)) folders[folder] = List(folder);
+        return new Snapshot(root, folders);
+    }
+
     private static readonly HashSet<string> Pictures = new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".jfif", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".ico" };
     /// <summary>A picture the panel shows as one, not as "no text file". An .svg shows as its text.</summary>
     public static bool IsImage(string name) => Pictures.Contains(Path.GetExtension(name));
@@ -87,7 +104,7 @@ public static class WorkspaceFiles
 
     /// <summary>UTF-8 (with or without its mark) or UTF-16 with its mark; a file that is not valid UTF-8 is read as Windows-1252,
     /// the code page of older Windows text files.</summary>
-    private static string Decode(byte[] b)
+    public static string Decode(byte[] b)
     {
         if (b.Length >= 2 && b[0] == 0xFF && b[1] == 0xFE) return Encoding.Unicode.GetString(b, 2, b.Length - 2);
         if (b.Length >= 2 && b[0] == 0xFE && b[1] == 0xFF) return Encoding.BigEndianUnicode.GetString(b, 2, b.Length - 2);
