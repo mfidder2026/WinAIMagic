@@ -25,6 +25,7 @@ public sealed partial class Sidebar : Grid
     private readonly Dictionary<Guid, (Button Button, TextBlock Task, ProgressRing Busy, Microsoft.UI.Xaml.Shapes.Ellipse Dot)> agentRows = new();
     private string chatOrder = "";
     private Pane pane;
+    private readonly Microsoft.UI.Xaml.Shapes.Ellipse recording = new() { Width = 8, Height = 8, Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
     private bool failing;
 
     public SidebarSearch Search { get; }
@@ -60,12 +61,12 @@ public sealed partial class Sidebar : Grid
         {
             // the owner's order (as on the Mac)
             (PaneKind.Live, L("Live"), Glyph.Live), (PaneKind.Models, L("Modellen"), Glyph.Models), (PaneKind.Documents, L("Documenten"), Glyph.Document),
-            (PaneKind.Images, L("Beeld"), Glyph.Image), (PaneKind.Tasks, L("Taken"), Glyph.Tasks), (PaneKind.Studio, L("Studio"), Glyph.Team), (PaneKind.Cluster, L("Cluster"), Glyph.Cluster),
+            (PaneKind.Images, L("Beeld"), Glyph.Image), (PaneKind.Meetings, L("Opnames"), Glyph.Mic), (PaneKind.Tasks, L("Taken"), Glyph.Tasks), (PaneKind.Studio, L("Studio"), Glyph.Team), (PaneKind.Cluster, L("Cluster"), Glyph.Cluster),
             (PaneKind.Compare, L("Vergelijken"), Glyph.Compare), (PaneKind.System, L("Systeem"), Glyph.System), (PaneKind.Log, L("Logboek"), Glyph.Log), (PaneKind.Help, L("Hulp"), Glyph.Help),
         })
         {
             var icon = Ui.Icon(glyph, 15, Theme.Secondary);
-            var b = Row(Ui.H(11, icon, Ui.Label(title, 14)), () => app.Pane = new Pane(kind));
+            var b = Row(Ui.H(11, icon, Ui.Label(title, 14), kind == PaneKind.Meetings ? recording : null), () => app.Pane = new Pane(kind));
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, title);
             nav[kind] = (b, icon);
             list.Children.Add(b);
@@ -108,6 +109,7 @@ public sealed partial class Sidebar : Grid
     private void Update()
     {
         modelName.SetIfChanged(app.Host.SelectedModel?.Name ?? "");
+        MeetingLook.Mark(recording, app.Recorder);
         // a model that did not start: Logboek in pink, where the reason is
         bool failing = app.FailedEngines().Count > 0;
         if (failing != this.failing)

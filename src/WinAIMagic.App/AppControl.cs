@@ -39,6 +39,7 @@ public sealed class AppControl : IAppControl
     {
         ["chat"] = PaneKind.Chat, ["live"] = PaneKind.Live, ["models"] = PaneKind.Models, ["modellen"] = PaneKind.Models,
         ["documents"] = PaneKind.Documents, ["documenten"] = PaneKind.Documents, ["images"] = PaneKind.Images, ["beeld"] = PaneKind.Images,
+        ["opnames"] = PaneKind.Meetings, ["recordings"] = PaneKind.Meetings, ["meetings"] = PaneKind.Meetings,
         ["compare"] = PaneKind.Compare, ["vergelijken"] = PaneKind.Compare, ["cluster"] = PaneKind.Cluster,
         ["system"] = PaneKind.System, ["systeem"] = PaneKind.System, ["help"] = PaneKind.Help, ["hulp"] = PaneKind.Help,
         ["studio"] = PaneKind.Studio, ["log"] = PaneKind.Log, ["logboek"] = PaneKind.Log, ["logs"] = PaneKind.Log,

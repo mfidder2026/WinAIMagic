@@ -240,6 +240,9 @@ public abstract class EngineBase : IEngine
     /// it writes at once.</summary>
     public EngineStart? LastStart { get; private set; }
 
+    /// <summary>What the engine that runs was started with.</summary>
+    public IReadOnlyList<string> Launched { get; private set; } = [];
+
     private bool restartAfterStop;
     private readonly List<DateTime> restarts = new();
 
@@ -284,6 +287,7 @@ public abstract class EngineBase : IEngine
             OnOutput = Consume,
             OnExit = Terminated,
         };
+        Launched = [.. cmd.Args];
         Model = s.Model;
         Plan = s.Plan;
         startedWithVision = s.Vision != null;

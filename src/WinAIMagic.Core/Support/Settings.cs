@@ -152,6 +152,10 @@ public sealed class Settings : INotifyPropertyChanged
     public bool TasksStopModel { get => Get(true); set => Set(value); }
     /// <summary>Now and then the model goes through HEARTBEAT.md, and only speaks up when there is something (off by default).</summary>
     public bool Heartbeat { get => Get(false); set => Set(value); }
+    /// <summary>Opnames: make the text and the report as soon as a recording stops. Off: it starts the language model, minutes of work.</summary>
+    public bool MeetingsAuto { get => Get(false); set => Set(value); }
+    /// <summary>The user closed the notice that the disk is not encrypted.</summary>
+    public bool MeetingsBitLockerSeen { get => Get(false); set => Set(value); }
     public int HeartbeatMinutes { get => Get(60); set => Set(value); }
     public int HeartbeatFrom { get => Get(8); set => Set(value); }
     public int HeartbeatTo { get => Get(22); set => Set(value); }

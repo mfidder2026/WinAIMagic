@@ -13,6 +13,7 @@ namespace WinAIMagic.Chat;
 public sealed class ToolError(string message) : Exception(message)
 {
     public static ToolError NoWorkspace() => new("No workspace folder is set. Ask the user to choose one (Werkmap in the chat).");
+    public static ToolError Meeting() => new("Recorded conversations (Opnames) are closed to every tool. Do not try another way; the user reads them in the app.");
     public static ToolError Outside(string p) => new($"{p} is outside the workspace; this tool only works inside it. " + (ChatClient.RunWeb ? "The rest of this PC is not available here." : "Elsewhere on this PC, use run_command (Get-ChildItem, Get-Content)."));
     public static ToolError NotFound(string p) => new($"{p} does not exist.");
     public static ToolError NotInFile(string p) => new($"old_text is not in {p}. It must match exactly, spaces and line ends too: read the file again and copy it from there (without the line numbers).");
@@ -139,7 +140,7 @@ public static class WorkspaceTools
         {
             try
             {
-                if (!ImageExtensions.Contains(Path.GetExtension(path))) return;
+                if (!ImageExtensions.Contains(Path.GetExtension(path)) || Paths.IsMeeting(FinalOfExisting(Path.GetFullPath(path)) ?? path)) return;
                 var info = new FileInfo(path);
                 // NTFS keeps the time to 100 ns, so no margin: a picture of the step before is not this step's
                 if (!info.Exists || info.LastWriteTimeUtc < sinceUtc) return;
@@ -230,6 +231,7 @@ public static class WorkspaceTools
         }
 
         var resolved = FinalOfExisting(Path.TrimEndingDirectorySeparator(Path.GetFullPath(p.Length == 0 ? "." : p, root))) ?? throw ToolError.Outside(path);
+        if (Paths.IsMeeting(resolved)) throw ToolError.Meeting();
         if (!IsInside(resolved, root)) throw ToolError.Outside(path);
         return resolved;
     }

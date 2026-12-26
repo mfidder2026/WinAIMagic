@@ -64,6 +64,23 @@ if (Has("--diffusion-model"))
 
 // The speech engine: writes what it "heard" into <-of>.txt. The model file holds what happens: "kapot" always fails, "kaart stuk"
 // fails on the card; else the text says the language, where it ran and how many samples the WAV held.
+// With -oj it writes words with times into <-of>.json, as for a recorded conversation.
+if (Has("-oj"))
+{
+    string how = File.Exists(Arg("-m")) ? File.ReadAllText(Arg("-m")).Trim() : "";
+    if (how == "kapot" || (how == "kaart stuk" && !Has("-ng")))
+    {
+        Console.WriteLine("whisper_init: failed to allocate memory, error 2");
+        return 1;
+    }
+    if (how == "traag") Thread.Sleep(60_000);
+    Console.WriteLine("whisper_print_progress_callback: progress =  50%");
+    Console.WriteLine("[00:00:00.000 --> 00:00:01.000]  geheim gezegd failed");
+    string[] words = [" [muziek]", " Goedemorgen", " (zachte", " muziek)", " allemaal.", " " + Arg("-l"), Has("-ng") ? " processor" : " kaart", Has("--vad") ? " stil" : " alles"];
+    File.WriteAllText(Arg("-of") + ".json", "{\"transcription\":[" + string.Join(",", words.Select((w, i) => $"{{\"offsets\":{{\"from\":{i * 400},\"to\":{i * 400 + 350}}},\"text\":\"{w}\"}}")) + "]}", new UTF8Encoding(false));
+    return 0;
+}
+
 if (Has("-otxt"))
 {
     string how = File.Exists(Arg("-m")) ? File.ReadAllText(Arg("-m")).Trim() : "";

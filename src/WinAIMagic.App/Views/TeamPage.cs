@@ -100,7 +100,6 @@ public sealed class TeamPage : IPage
         this.app = app;
         var team = Ui.Btn(L("Team en modellen"), () => _ = StudioTeamDialog.Show(app), Glyph.Settings);
         add = Ui.Btn(L("Nieuw project"), () => { showNew = !showNew; Refresh(); }, Glyph.Add, Theme.Accent);
-        var help = Ui.IconBtn(Glyph.Help, () => app.OpenHelp("studio"), L("Hulp bij dit onderdeel"));
         start = new NewStudioProject(app, () => { showNew = false; Refresh(); });
         startCard = Ui.Card(start.View, L("Nieuw project"), Glyph.Add, Theme.Violet);
         var four = new Grid { ColumnSpacing = 12 };
@@ -124,7 +123,7 @@ public sealed class TeamPage : IPage
         pillars = four;
         View = Ui.Page(
             Ui.PageHead(Ui.PageIcon(Glyph.Team), L("Studio"),
-                Ui.Label(L("Een team van lokale modellen dat samen een project maakt, van elkaar leert en elkaars werk controleert."), 14, Theme.Secondary, wrap: true), help, team, add),
+                Ui.Label(L("Een team van lokale modellen dat samen een project maakt, van elkaar leert en elkaars werk controleert."), 14, Theme.Secondary, wrap: true), team, add),
             new StudioStrip(app, () => app.Team.Projects.Any(app.Team.IsWorking)), pillars, startCard, projectsTitle, projects);
         app.Watch(View, Refresh);
         View.Loaded += (_, _) => app.Team.ReloadRoles();

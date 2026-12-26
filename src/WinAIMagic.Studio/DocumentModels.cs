@@ -290,8 +290,12 @@ public static class LocalModel
     ///
     /// `onText` runs on the caller's thread (its SynchronizationContext), and at most ten times a second. This function
     /// does not: a screen changed from another thread locks up the whole app.
+    ///
+    /// `json`: the answer must have this shape (a JSON schema). There the same line may well come back, so the guards against
+    /// repeating are off.
     public static Task<Result> CompleteAsync(Uri url, string model, string system, string user, int thinking = 0, int maxTokens = 4096,
-                                             double temperature = 0.3, Action<string>? onText = null, CancellationToken ct = default)
+                                             double temperature = 0.3, Action<string>? onText = null, CancellationToken ct = default,
+                                             (string Name, string Schema)? json = null)
     {
         var context = SynchronizationContext.Current;
         var body = new JsonObject
@@ -312,6 +316,12 @@ public static class LocalModel
             // the budget too when it is off: GLM's template ignores enable_thinking and always opens with <think>
             ["thinking_budget_tokens"] = thinking,
         };
+        if (json is { } shape)
+        {
+            body.Remove("dry_multiplier");
+            body.Remove("dry_allowed_length");
+            body["response_format"] = new JsonObject { ["type"] = "json_schema", ["json_schema"] = new JsonObject { ["name"] = shape.Name, ["schema"] = JsonNode.Parse(shape.Schema) } };
+        }
         // Glimmer and Mistral 5 have no off and think briefly; Mistral 5's template stops on medium, so both get an effort they know
         if (ChatClient.ThinksAlways(model) is { } family)
         {
@@ -320,10 +330,10 @@ public static class LocalModel
         }
         if (thinking > 0) body["reasoning_budget_message"] = "\n\n" + L("Genoeg nagedacht; nu schrijf ik het antwoord.") + "\n";
         var key = Settings.Shared.ApiKey;
-        return Task.Run(() => Stream(url, body, key, context, onText, ct), ct);
+        return Task.Run(() => Stream(url, body, key, context, onText, json == null, ct), ct);
     }
 
-    private static async Task<Result> Stream(Uri url, JsonObject body, string key, SynchronizationContext? context, Action<string>? onText, CancellationToken ct)
+    private static async Task<Result> Stream(Uri url, JsonObject body, string key, SynchronizationContext? context, Action<string>? onText, bool guard, CancellationToken ct)
     {
         // the chat's conversation in this engine is saved first, so it need not be read again afterwards (SlotKeeper)
         await SlotKeeper.YieldTo(url).ConfigureAwait(false);
@@ -358,7 +368,7 @@ public static class LocalModel
                 if (payload == "[DONE]") break;
                 if (!ReadChunk(payload, result, text, ref unseenTokens)) continue;
                 // a model that goes round in circles is stopped here: closing the stream stops the engine too
-                if (text.Length > 0 && text[^1] == '\n' && LoopStart(text.ToString()) is int loop)
+                if (guard && text.Length > 0 && text[^1] == '\n' && LoopStart(text.ToString()) is int loop)
                 {
                     text.Length = loop;
                     result.Looped = true;

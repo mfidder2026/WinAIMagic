@@ -8,7 +8,7 @@ using WinAIMagic.Studio;
 
 namespace WinAIMagic.App;
 
-public enum PaneKind { Live, Models, Studio, Documents, Images, Tasks, Compare, Cluster, System, Help, Chat, Log }
+public enum PaneKind { Live, Models, Studio, Documents, Images, Meetings, Tasks, Compare, Cluster, System, Help, Chat, Log }
 
 public readonly record struct Pane(PaneKind Kind, Guid? Conversation = null);
 
@@ -57,6 +57,7 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
         TeamEngines = new StudioEngines(this);
         Team = new TeamStudio(Chat, Store, TeamEngines);
         Team.Changed += Notify;
+        SetUpMeetings();
         throttle = Ui.CreateTimer();
         throttle.IsRepeating = false;
         throttle.Interval = TimeSpan.FromSeconds(0.1);
@@ -237,6 +238,7 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
     public Task MakeImage(string prompt, ImageSize size) => Task.Run(() => Host.MakeImage(prompt, size, async () =>
     {
         if (studio?.Busy == true) return Lang.L("De documentmodule is bezig. Wacht tot die klaar is of stop hem.");
+        if (MeetingUsesModel) return Lang.L("Er wordt een verslag van een opname geschreven. Wacht tot dat klaar is of stop het.");
         await MakeRoomForImage(size);
         return null;
     }, improve: Settings.ImageImprove ? step => ImproveDescription(prompt, step) : null));
@@ -369,6 +371,7 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
     public void Dispose()
     {
         Closing?.Invoke();
+        StopMeetings();
         StopTasks();
         Chat.Stop();
         BackgroundPrograms.Quit();

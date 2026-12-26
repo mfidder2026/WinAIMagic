@@ -72,6 +72,7 @@ The Models page shows for every model whether it fits in your PC's memory or str
 
 - **Documents:** from notes and attachments to a Word file in your own house style.
 - **Images** from a description. Seconds on a graphics card, minutes on a processor.
+- **Recordings** (from 1.14.60): record a conversation, get a transcript with speakers and a report with actions, all on this PC. Tried by us with Windows' voices, not yet with real people or a microphone. Two voices that are much alike can end up as one speaker.
 - **Tasks** at a set time, with a Windows notification.
 - **Search** in all your conversations, and an optional memory.
 - **Sharing** with colleagues in their browser, with VS Code, or with your own phone.

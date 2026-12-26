@@ -7,8 +7,8 @@ namespace WinAIMagic.Chat;
 /// <summary>The fence around the model's commands. They run as the user, but one step below the normal level (IntegrityLabel): Windows itself
 /// then refuses every change outside the work folder and a temp and cache folder of the app's own, in files, the registry and other
 /// programs, and also when a script or a program the command starts tries it.
-/// <para>What it is not: it does not keep a command from reading (SecretNames only looks at the words of a command), and not from the
-/// internet. Windows has no way to do either for one program without administrator rights.</para></summary>
+/// <para>What it is not: it does not keep a command from reading (SecretNames only looks at the words of a command; only the recordings are
+/// closed, IntegrityLabel.Close), and not from the internet. Windows has no way to do either for one program without administrator rights.</para></summary>
 public static class CommandSandbox
 {
     internal static string Folder => Path.Combine(Paths.AppData, "Sandbox");

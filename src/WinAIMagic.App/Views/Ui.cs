@@ -152,6 +152,9 @@ public static class Ui
             b.Resources["AccentButtonBackground"] = new SolidColorBrush(c);
             b.Resources["AccentButtonBackgroundPointerOver"] = new SolidColorBrush(hover);
             b.Resources["AccentButtonBackgroundPressed"] = new SolidColorBrush(down);
+            // what cannot be used yet stays readable
+            b.Resources["AccentButtonBackgroundDisabled"] = Theme.Solid(Colors.White, 0.07);
+            b.Resources["AccentButtonForegroundDisabled"] = Theme.Solid(Colors.White, 0.62);
             b.Resources["AccentButtonForeground"] = b.Resources["AccentButtonForegroundPointerOver"] = b.Resources["AccentButtonForegroundPressed"] = new SolidColorBrush(on);
             b.Background = new SolidColorBrush(c);
             b.Foreground = new SolidColorBrush(on);
@@ -192,6 +195,19 @@ public static class Ui
         var r = H(10, right);
         r.VerticalAlignment = VerticalAlignment.Center;
         return Row("auto,*,auto", 14, mark, V(0, Label(title, 30, null, FontWeights.Bold, display: true), subtitle), r);
+    }
+
+    /// <summary>A page with a list beside its content: the head on top, over both.</summary>
+    public static Grid SplitPage(FrameworkElement head, FrameworkElement side, double width, FrameworkElement content)
+    {
+        head.Margin = new Thickness(Theme.PagePadding, 4, Theme.PagePadding, 14);
+        side.Margin = new Thickness(Theme.PagePadding, 0, 16, Theme.PagePadding);
+        var g = new Grid();
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        g.RowDefinitions.Add(new RowDefinition());
+        g.Children.Add(head);
+        g.Children.Add(Row($"{width + Theme.PagePadding + 16},*", 0, side, content).At(1));
+        return g;
     }
 
     public static FontIcon PageIcon(string glyph) => Icon(glyph, 28, Theme.Brand);

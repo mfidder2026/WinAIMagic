@@ -56,7 +56,7 @@ De pagina Modellen toont bij elk model of het in het geheugen van je pc past of 
 
 ![De Studio](screenshots/studio.png)
 
-Ook: Word-documenten in je eigen huisstijl, afbeeldingen maken, taken op een vast moment, zoeken in alle gesprekken, delen met collega's of je telefoon, connectors (MCP), Telegram, Outlook, spraak en een lokale API. Alles staat in [FEATURES.nl.md](FEATURES.nl.md).
+Ook: Word-documenten in je eigen huisstijl, afbeeldingen maken, gesprekken opnemen met een transcript en een verslag (vanaf 1.14.60, door ons geprobeerd met Windows-stemmen, nog niet met echte mensen of een microfoon), taken op een vast moment, zoeken in alle gesprekken, delen met collega's of je telefoon, connectors (MCP), Telegram, Outlook, spraak en een lokale API. Alles staat in [FEATURES.nl.md](FEATURES.nl.md).
 
 ## Hoe snel is het?
 

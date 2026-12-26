@@ -79,7 +79,7 @@ public sealed partial class ShellWindow : Window
         AppWindow.Closing += (_, e) =>
         {
             if (quitting) return;
-            if (app.HasBackgroundWork && Settings.Shared.StayInTray)
+            if (app.Recorder.IsActive || app.HasBackgroundWork && Settings.Shared.StayInTray)
             {
                 e.Cancel = true;
                 HideToTray(stopModel: Settings.Shared.StopModelOnClose);
@@ -195,6 +195,7 @@ public sealed partial class ShellWindow : Window
                 PaneKind.Live => new LivePage(app),
                 PaneKind.Documents => new DocumentsPage(app),
                 PaneKind.Images => new ImagePage(app),
+                PaneKind.Meetings => new MeetingsPage(app),
                 PaneKind.Compare => new ComparePage(app),
                 PaneKind.Cluster => new ClusterPage(app),
                 PaneKind.System => new SystemPage(app),
@@ -223,7 +224,7 @@ public sealed partial class ShellWindow : Window
 
     private async Task StartUp()
     {
-        string? pageArg = Arg("page") switch { "Documenten" => "Documents", "Beeld" => "Images", "Vergelijken" => "Compare", "Modellen" => "Models", "Systeem" => "System", "Hulp" => "Help", "Taken" => "Tasks", "Logboek" => "Log", var p => p };
+        string? pageArg = Arg("page") switch { "Documenten" => "Documents", "Beeld" => "Images", "Opnames" => "Meetings", "Vergelijken" => "Compare", "Modellen" => "Models", "Systeem" => "System", "Hulp" => "Help", "Taken" => "Tasks", "Logboek" => "Log", var p => p };
         Pane? forced = Enum.TryParse<PaneKind>(pageArg, true, out var kind) ? new Pane(kind, kind == PaneKind.Chat ? app.Store.Selection : null) : null;
         // first run: the models until one is there
         bool ready = app.Host.Store.StatusOf(app.Host.SelectedModelId).IsComplete;
@@ -255,7 +256,7 @@ public sealed partial class ShellWindow : Window
         Tray.Show(TrayTip());
         bool running;
         lock (app.TaskRuns) running = app.TaskRuns.Count > 0;
-        if (stopModel && !app.Chat.Busy && !app.ShareBusy && !running && app.EngineState.IsActive) app.StopEngine();
+        if (stopModel && !app.Chat.Busy && !app.ShareBusy && !running && !app.MeetingWork.Busy && app.EngineState.IsActive) app.StopEngine();
     }
 
     public void ShowFromTray()
@@ -296,12 +297,23 @@ public sealed partial class ShellWindow : Window
     {
         int runs;
         lock (app.TaskRuns) runs = app.TaskRuns.Count;
+        if (app.Recorder.IsActive) return "WinAIMagic · " + RecordingLine;
         return "WinAIMagic" + (runs > 0 ? " · " + L($"Taken bezig: {runs}") : app.EngineState.IsRunning ? " · " + L("Model geladen") : "");
     }
+
+    private string RecordingLine => app.Recorder.State == Studio.Meetings.MeetingRecorder.Phase.Paused ? L("Opname gepauzeerd") : L("Er loopt een opname");
 
     private List<TrayIcon.Item> TrayMenu()
     {
         var items = new List<TrayIcon.Item>();
+        void Recordings() { ShowFromTray(); app.Pane = new Pane(PaneKind.Meetings); }
+        if (app.Recorder.IsActive)
+        {
+            items.Add(new(RecordingLine));
+            items.Add(new(L("Stop de opname"), () => { app.Recorder.Stop(); Recordings(); }));
+            items.Add(new(L("Opnames"), Recordings));
+            items.Add(TrayIcon.Item.Separator);
+        }
         var model = app.Host.Engine?.Model?.Name ?? "";
         items.Add(new(app.EngineState.IsRunning ? L($"Model geladen: {model}") : L("Model niet geladen")));
         int runs;
@@ -372,7 +384,7 @@ public sealed partial class ShellWindow : Window
 
 #if DEBUG
     /// <summary>Hidden, debug builds: --fake-engine (a scripted stream), --fake-state=starting|failed, --attach=file;file,
-    /// --team=folder[;brief] (a Studio project with the scripted team), --team-dialog, --open-agent, --paste=file:path|bitmap:path|textbitmap:path (the paste logic on a local data package), --folder=path, --file=path (in the panel beside the chat), --search=words[;n] (and opens hit n), --send=text (_ is a space), --slowdown=PushedOut|OnBattery|… (its warning), --lag-log=file (the
+    /// --team=folder[;brief] (a Studio project with the scripted team), --team-dialog, --open-agent, --paste=file:path|bitmap:path|textbitmap:path (the paste logic on a local data package), --folder=path, --file=path (in the panel beside the chat), --search=words[;n] (and opens hit n), --send=text (_ is a space), --slowdown=PushedOut|OnBattery|… (its warning), --meeting=report|text|ask[;scroll] (the page of the newest recording), --record (starts one, on a tone with the fake engine), --lag-log=file (the
     /// longest wait of the UI thread per second), --shot=file.png[;seconds] (the window drawn by XAML itself, also when the
     /// screen shows it black: a display that is off, a remote session), --pair (a pairing code for a phone, in Instellingen → Delen).</summary>
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? chatHook, documentHook, shotHook;
@@ -426,6 +438,13 @@ public sealed partial class ShellWindow : Window
         documentHook.Tick += async (_, _) =>
         {
             if (Arg("export") is { } path && pages.GetValueOrDefault(PaneKind.Compare) is ComparePage compare) compare.Export(path);
+            if (args.Contains("--record") && app.TestUrl != null) { app.Recorder.Start(); app.Recorder.Mark(); }
+            if (Arg("meeting")?.Split(';') is { } which && pages.GetValueOrDefault(PaneKind.Meetings) is MeetingsPage recordings && app.Meetings.Meetings.FirstOrDefault() is { } newest)
+            {
+                var opened = recordings.Open(newest.Id);
+                opened?.Show(Enum.Parse<MeetingPage.Tab>(which[0], true));
+                if (which.Length > 1) { await Task.Delay(1200); opened?.Scroll(which[1]); }
+            }
             if (pages.GetValueOrDefault(PaneKind.Documents) is not DocumentsPage page) return;
             DocumentHooks.LogLayout("start", page, this);
             if (Arg("doc") == "busy") await DocumentHooks.Busy(app, page, this);

@@ -99,6 +99,12 @@ public sealed class Speech
     {
         Problem = null;
         if (Listening || Understanding) return Task.CompletedTask;
+        if (Studio.Meetings.MeetingRecorder.Active != null)
+        {
+            Problem = L("Er loopt een opname. Stop die eerst, dan kun je een vraag inspreken.");
+            Changed?.Invoke();
+            return Task.CompletedTask;
+        }
         lock (recorded) recorded.Clear();
         pause = new SpeechPause();
         this.onHeard = onHeard;
@@ -107,9 +113,7 @@ public sealed class Speech
         if (m.Start() is int code)
         {
             m.Dispose();
-            Problem = code == 2 || code == 6
-                ? L("Er is geen microfoon gevonden. Sluit er een aan, of kies hem in Windows Instellingen → Systeem → Geluid.")
-                : L($"De microfoon kon niet worden geopend (fout {code}). Zet in Windows Instellingen → Privacy en beveiliging → Microfoon de toegang voor bureaublad-apps aan.");
+            Problem = MicrophoneProblem(code);
             Changed?.Invoke();
             return Task.CompletedTask;
         }
@@ -118,6 +122,11 @@ public sealed class Speech
         Changed?.Invoke();
         return Task.CompletedTask;
     }
+
+    /// <summary>Why Windows gives no microphone, in words for the user.</summary>
+    internal static string MicrophoneProblem(int code) => code == 2 || code == 6
+        ? L("Er is geen microfoon gevonden. Sluit er een aan, of kies hem in Windows Instellingen → Systeem → Geluid.")
+        : L($"De microfoon kon niet worden geopend (fout {code}). Zet in Windows Instellingen → Privacy en beveiliging → Microfoon de toegang voor bureaublad-apps aan.");
 
     private void Piece(short[] piece)
     {

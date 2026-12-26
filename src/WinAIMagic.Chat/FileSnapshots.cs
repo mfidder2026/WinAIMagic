@@ -443,7 +443,12 @@ public sealed class FileSnapshots
             foreach (var e in entries)
             {
                 var path = Path.Combine(inside, e.Name);
-                if (e.IsFolder) { if (!IsRegenerated(e, entries)) todo.Push(path); continue; }
+                if (e.IsFolder)
+                {
+                    // (the recordings are in no copy either)
+                    if (!IsRegenerated(e, entries) && !(e.Name.Equals("Meetings", StringComparison.OrdinalIgnoreCase) && Paths.IsMeeting(Path.Combine(root, path)))) todo.Push(path);
+                    continue;
+                }
                 // the .git file of a worktree is git's own
                 if (e.Name.Equals(".git", StringComparison.OrdinalIgnoreCase)) continue;
                 found[path] = e;

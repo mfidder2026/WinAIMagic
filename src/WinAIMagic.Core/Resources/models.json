@@ -736,6 +736,32 @@
           "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin"
         }
       ]
+    },
+    {
+      "id": "meeting-voices",
+      "name": "Sprekers herkennen",
+      "family": "voices",
+      "summary": "pyannote 3.0 · WeSpeaker · Silero · houdt sprekers uit elkaar in een opname · MIT, CC BY 4.0",
+      "files": [
+        {
+          "local": "segmentation-3.0.onnx",
+          "size": 5992913,
+          "sha256": "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/9403a6902bb58e3d5ae8c7e77c3422de279db2e0/model.onnx"
+        },
+        {
+          "local": "voxceleb-resnet34-lm.onnx",
+          "size": 26530309,
+          "sha256": "7bb2f06e9df17cdf1ef14ee8a15ab08ed28e8d0ef5054ee135741560df2ec068",
+          "url": "https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM/resolve/f0c48c298fd835726c27956a5d617bad7115627e/voxceleb_resnet34_LM.onnx"
+        },
+        {
+          "local": "silero-vad-6.2.0.bin",
+          "size": 885098,
+          "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987",
+          "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin"
+        }
+      ]
     }
   ],
   "tieredVision": [

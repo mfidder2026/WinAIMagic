@@ -119,6 +119,7 @@ public static class HelpCenter
         "Compare" => "compare",
         "Cluster" => "cluster",
         "Tasks" => "tasks",
+        "Meetings" => "meetings",
         "System" => "system",
         "Help" => "start",
         "Log" => "troubleshooting",

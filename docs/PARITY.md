@@ -1,6 +1,6 @@
-# Parity with MacAIMagic 1.14.54 (WinAIMagic 1.14.57)
+# Parity with MacAIMagic 1.14.60 (WinAIMagic 1.14.60)
 
-How this version relates to MacAIMagic at commit `ca0b606`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
+How this version relates to MacAIMagic at commit `5bfc546`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
 
 ## Questions for the Mac
 
@@ -54,6 +54,7 @@ The questions as they were asked:
 | `Chat/Agent/BrowserTools` | `Chat/Agent/BrowserTools`, `App/BrowserWindow` (WebView2) | Done; the page script is the Mac's, its arguments go in as JSON |
 | `Chat/Agent/ComputerTools` | `Chat/Agent/ComputerTools` (UI Automation, SendInput) | Adapted: programs by .exe path, a Windows never-list, no Alt+F4 or Windows key |
 | `Support/Voice`, `ModernSpeech`, `AgentSettingsView` | `App/Speech`, `App/Microphone`, `Engine/SpeechEngine`, `Chat/Agent/SpeechText`, `App/Views/AgentTab` | Adapted: reading aloud with Windows' voices; speaking and Telegram voice messages through the speech engine with Whisper large-v3-turbo instead of SpeechAnalyzer, both on the PC |
+| `Meetings/*`, `Views/MeetingsView`, `MeetingPage`, `MeetingReportView`, `MeetingAskView`, `InfographicView` | `Studio/Meetings/*`, `App/AppMeetings`, `App/MeetingPlayer`, `App/Views/MeetingsPage`, `MeetingPage`, `MeetingReportView` | Adapted: Whisper and two ONNX models on the PC; run with Windows' voices, not with real people or a microphone |
 | `Chat/Studio`, `StudioController`, `StudioHarness`, `StudioSprites`, `Views/StudioView`, `StudioChatBar` | `Chat/Team/*` (`StudioRoles`, `StudioTeam`, `StudioHarness`, `StudioTools`, `StudioSprites`), `App/StudioEngines`, `App/Views/TeamPage` | Adapted: the slots and the second model come from `MemoryPlanner.Team` and `Second` (`Studio/` here is the documents' DocumentStudio) |
 | `Chat/CommandSandbox`, `GitGuard` | `Chat/CommandSandbox`, `FencedFolders`, `IntegrityLabel`, `SandboxOpener`, `GitGuard`, `SecretNames` | Redesigned: Windows integrity levels instead of sandbox-exec |
 | `Chat/FileSnapshots`, `Views/ChangesCard` | `Chat/FileSnapshots`, `TextDiff`, `RestoreSteps`, `App/Views/ChangesCard` | Adapted: a store of the app's own, git is not needed |
@@ -66,9 +67,29 @@ The questions as they were asked:
 
 ## Taken over since the first port
 
+### Up to `5bfc546` (Mac 1.14.55 to 1.14.60): Opnames, chat repairs, one style for every page
+
+**Opnames** (`172dd9e`, `44c7abd`, `5f5c1b2`, `2955491`, `746e1ab`, `13e44d8`, `556bc87`, `9404e79`, `d361187`), adapted: `Studio/Meetings/*`, `App/AppMeetings`, `App/MeetingPlayer`, `App/Views/MeetingsPage`, `MeetingPage`, `MeetingReportView`.
+
+- Words come from the speech engine that was here already (Whisper large-v3-turbo) instead of Parakeet. Speakers: pyannote segmentation 3.0 and WeSpeaker ResNet34-LM in Windows' own model runtime, on the processor; silence through Silero VAD. Three new files (33 MB) in the catalog as `meeting-voices`; with Whisper 607 MB.
+- Closed to the model: the tools refuse the folder, and it has an integrity label that commands behind the fence cannot read through (test `ToolsAreRefused`). On a drive without NTFS the label does not exist and only the tools' refusal is left.
+- BitLocker instead of FileVault, OneDrive and other synced folders instead of iCloud, the notification area instead of the menu bar. No Time Machine switch.
+- The picture, PDF and Word file are drawn with Windows' own means; the report's rules and texts are the Mac's.
+- The report asks for its shape with a JSON schema on the second engine. The main engine gets the shape in words only.
+- **Run with the real models on this PC** (Ryzen 9 4900H, no NVIDIA card, on the processor): an invented English conversation of two and a half minutes, spoken by three Windows voices, put in the recordings folder as a file. Whisper took about 73 s and the voices 9 s. The words were right; numbers come as digits. With a man and two British women the two women were heard as one speaker, also when three were asked for (the third got one paragraph). With an American voice as the third it was still two.
+- That run changed three things. A change of speaker one or two words from the end of a sentence moves to that end (`MeetingTranscript.AtTheSentence`, test AChangeOfSpeakerMovesToTheEndOfTheSentence): Whisper stretches a word into the silence beside it. The player reads through a handle of the app's own, because Windows kept the large recording open and it could not go. The lists in the report's JSON shape have a most: Ling-3.0-tiny went on filling one past 4,200 tokens. **Worth a look on the Mac:** the most for each list.
+- Reports by real models: Ling-3.0-tiny in about half a minute, readable but with things decided that were only planned, and open questions that had been answered. Qwen4 35B in about three and a half minutes (8 tok/s, with memory almost full): its decisions, actions, owners, days and amounts were right when compared with the text that was spoken; one point called the first speaker "himself". From start to report 299 s for the 152 s of sound.
+- Not run: real people, a real microphone, another language than English with real sound, an NVIDIA card, a conversation of an hour.
+
+**Chat, drafts and safety** (`747fa95`, `2f62e3a`): in `d5c501c`; see its message.
+
+**One style for every page** (`b156a19`), adapted: most pages had the shared head and cards here already. Documenten and Hulp now have them too (`Ui.SplitPage`), Taken has its button in the head and two cards, Live has an icon, a main button that cannot be used yet stays readable, and Taken, Opnames and Studio lost their own help button (the ? at the top opens the same topic). Logboek was already in this style. The Mac's picture tests of every page are not here; looked at in the debug app at one size.
+
+**Not needed:** `295a304` (Studio icon has room), `40fd4d6` (research), `ebd5ff7` (checked), the Mac's test copy of the app, and the version commits.
+
 ### From `747fa95` (in Mac 1.14.56): the shared chat stays out of the own network
 
-Only the security parts of that commit, on the owner's request (2026-12-23). The marker above stays at `ca0b606`: `295a304` and `08a2050` (Mac 1.14.55), `2f62e3a` (the chat stands still) and `8e7a8f3` (Mac 1.14.56), and the rest of `747fa95` (drafts, questions before losing work, long command output, large files, speed, texts) still have to be looked at.
+Only the security parts of that commit, on the owner's request (2026-12-23). The marker stayed at `ca0b606` then: `295a304` and `08a2050` (Mac 1.14.55), `2f62e3a` (the chat stands still) and `8e7a8f3` (Mac 1.14.56), and the rest of `747fa95` (drafts, questions before losing work, long command output, large files, speed, texts) still have to be looked at.
 
 **The leak.** In a conversation from the shared chat page the model could open any address that this PC can: its own ports, the router, a NAS. Closed for fetch_url and for the browser, also by a redirect, a name that points into the network, or a page that asks for it itself.
 

@@ -76,6 +76,17 @@ public static class Paths
     public static string McpConfig => Path.Combine(AppData, "mcp.json");
     /// <summary>The Telegram accounts that may talk to this PC, and how far the bot has read.</summary>
     public static string Telegram => Path.Combine(AppData, "telegram.json");
+    /// <summary>The recordings, a folder each (Opnames). No tool of the model may read or write there.</summary>
+    public static string Meetings => Path.Combine(AppData, "Meetings");
+    /// <summary>The index for searching them; it can be made again from the folders.</summary>
+    public static string MeetingsIndex => Path.Combine(Meetings, "search.sqlite");
+
+    /// <summary>Whether this lies in the recordings.</summary>
+    public static bool IsMeeting(string path)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        return full.Equals(Meetings, StringComparison.OrdinalIgnoreCase) || full.StartsWith(Meetings + "\\", StringComparison.OrdinalIgnoreCase);
+    }
     /// <summary>A log per connector (its stderr, what failed).</summary>
     public static string McpLogs => Path.Combine(AppData, "Connectors");
 

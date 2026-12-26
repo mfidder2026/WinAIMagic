@@ -40,8 +40,9 @@ public sealed class DocumentsPage : IPage
         create = new DocumentNewPane(app);
         draft = new DocumentDraftPane(app);
 
-        var root = Ui.Row("270,1,*", 0, side.View, new Border { Background = Theme.Hairline },
-            new Grid { Children = { project.View, create.View, draft.View } });
+        var root = Ui.SplitPage(Ui.PageHead(Ui.PageIcon(Glyph.Document), L("Documenten"),
+                Ui.Label(L("Alle tekst blijft op deze pc. Naar internet gaan alleen zoekvragen en het ophalen van pagina's."), 14, Theme.Secondary, wrap: true)),
+            side.View, 250, new Grid { Children = { project.View, create.View, draft.View } });
         View = root;
         app.Watch(root, side.UpdateEngines);
         root.Loaded += (_, _) =>
@@ -196,9 +197,6 @@ internal sealed class DocumentSidePanel
         studio = app.Studio;
         engines = app.DocumentEngines;
 
-        var head = Ui.V(2, Ui.Label(L("Documenten"), 26, null, FontWeights.Bold, display: true),
-            Ui.Caption(L("Alle tekst blijft op deze pc. Naar internet gaan alleen zoekvragen en het ophalen van pagina's.")));
-
         var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
         menu.Opening += (_, _) => FillMenu(menu);
         projectButton = new Button
@@ -217,7 +215,7 @@ internal sealed class DocumentSidePanel
         makeButton.HorizontalAlignment = HorizontalAlignment.Stretch;
         projectPage = DocUi.Side(L("Bijlagen, huisstijl en gegevens"), Glyph.Folder, () => studio.Page = StudioPage.Project);
 
-        var top = Ui.V(14, head, projectPart, makeButton, projectPage, Ui.Label(L("Documenten in dit project"), 12, Theme.Secondary));
+        var top = Ui.V(14, projectPart, makeButton, projectPage, Ui.Label(L("Documenten in dit project"), 12, Theme.Secondary));
         var list = new ScrollViewer { Content = Ui.V(3, noDrafts, drafts), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
         fastButton = DocUi.Action(L("Start nu"), ToggleFast, null, false);
@@ -236,7 +234,7 @@ internal sealed class DocumentSidePanel
             Ui.V(3, ModelHead(Glyph.Image, L("Afbeeldingen"), imageName, imageDot), imageLine, imageButton));
         oneModel.Margin = new Thickness(24, 0, 0, 0);
 
-        var grid = new Grid { Padding = new Thickness(16, 4, 16, 16), RowSpacing = 14 };
+        var grid = new Grid { RowSpacing = 14 };
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 60 });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -457,8 +455,7 @@ internal sealed class DocumentProjectPane
                 Ui.V(7, fields, Ui.Row("auto,auto,*", 10, newField, addField))),
             status.View);
         var body = (StackPanel)page.Content;
-        body.MaxWidth = 820 + 2 * Theme.PagePadding;
-        body.HorizontalAlignment = HorizontalAlignment.Left;
+        body.Padding = new Thickness(0, 0, Theme.PagePadding, Theme.PagePadding);
         View = page;
     }
 
@@ -568,16 +565,14 @@ internal sealed class DocumentNewPane
                 Ui.Caption(L("Bijvoorbeeld over het onderwerp en regelgeving. Namen en gegevens van het project gaan niet mee."))), useWeb);
 
         var page = Ui.Page(
-            Ui.Label(L("Wat wil je maken?"), 28, null, FontWeights.Bold, display: true),
-            request,
+            Ui.Card(Ui.V(14, request,
             Ui.V(4, Route("1", routeAttachments), Route("2", RouteText(L("Internet: alleen voor wat de bijlagen niet zeggen."))),
                 Route("3", RouteText(L("Concept in Markdown: daarin pas je alle tekst aan."))), Route("4", routeStyle)),
             web,
-            Ui.Row("auto,auto,*,auto", 10, make, blank, null, stop),
+            Ui.Row("auto,auto,*,auto", 10, make, blank, null, stop)), L("Wat wil je maken?"), Glyph.Document),
             status.View);
         var body = (StackPanel)page.Content;
-        body.MaxWidth = 820 + 2 * Theme.PagePadding;
-        body.HorizontalAlignment = HorizontalAlignment.Left;
+        body.Padding = new Thickness(0, 0, Theme.PagePadding, Theme.PagePadding);
         View = page;
     }
 

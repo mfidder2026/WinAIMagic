@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Concentus;
 using WinAIMagic.Core.Support;
@@ -156,6 +157,45 @@ public static class SpeechPlanner
         return args;
     }
 
+    /// <summary>A whole conversation with the time of every word, as JSON. The full window: the pieces are long. What was said before counts for little,
+    /// or a sentence that was heard once keeps coming back. `vad`: the small model that skips the silence, in which Whisper hears things.</summary>
+    public static IReadOnlyList<string> WordArguments(string model, string? vad, string wav, string output, string language, bool onCard, int threads)
+    {
+        var args = new List<string>
+        {
+            "-m", model, "-f", wav, "-l", language, "-t", threads.ToString(CultureInfo.InvariantCulture),
+            "-oj", "-of", output, "-ml", "1", "-sow", "-mc", "64", "-pp",
+        };
+        if (vad != null) args.AddRange(["--vad", "-vm", vad]);
+        if (!onCard) args.Add("-ng");
+        return args;
+    }
+
+    /// <summary>The words and their times in seconds out of the engine's JSON, without what is no speech ("[BLANK_AUDIO]", "(zachte muziek)").</summary>
+    public static IReadOnlyList<(string Text, double Start, double End)> Words(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var o = new List<(string Text, double Start, double End)>();
+        foreach (var x in doc.RootElement.GetProperty("transcription").EnumerateArray())
+        {
+            var text = (x.GetProperty("text").GetString() ?? "").Trim();
+            if (text.Length == 0) continue;
+            var at = x.GetProperty("offsets");
+            double start = at.GetProperty("from").GetInt64() / 1000.0, end = at.GetProperty("to").GetInt64() / 1000.0;
+            // the times of the engine now and then go back a little
+            if (o.Count > 0) start = Math.Max(start, o[^1].Start);
+            o.Add((text, start, Math.Max(end, start)));
+        }
+        for (int i = 0; i < o.Count; i++)
+        {
+            char open = o[i].Text[0], close = open switch { '[' => ']', '(' => ')', '*' => '*', _ => '\0' };
+            if (close == '\0') continue;
+            for (int j = i; j < Math.Min(i + 8, o.Count); j++)
+                if (o[j].Text.TrimEnd('.', ',', '!', '?').EndsWith(close) && (j > i || o[j].Text.Length > 1)) { o.RemoveRange(i, j - i + 1); i--; break; }
+        }
+        return o;
+    }
+
     /// <summary>What the model wrote, as one piece of text. Whisper marks what is not speech in brackets ("[BLANK_AUDIO]", "(muziek)").</summary>
     public static string Clean(string text)
     {
@@ -181,6 +221,16 @@ public sealed class SpeechEngine
     {
         var m = store.Catalog.Speech.FirstOrDefault();
         return m != null && store.StatusOf(m.Id).IsComplete ? store.ShardPaths(m)[0] : null;
+    }
+
+    /// <summary>The catalog's name for the small models that tell voices apart and skip silence.</summary>
+    public const string VoicesId = "meeting-voices";
+
+    /// <summary>Those models when they are downloaded: who speaks when, what a voice is like, and where there is speech.</summary>
+    public static (string Turns, string Voice, string Speech)? VoicePaths(ModelStore store)
+    {
+        var m = store.Catalog.Speech.FirstOrDefault(x => x.Id == VoicesId);
+        return m != null && store.StatusOf(m.Id).IsComplete && store.ShardPaths(m) is { Count: 3 } p ? (p[0], p[1], p[2]) : null;
     }
 
     /// <summary>The text of 16 kHz mono samples, or why not. `language`: two letters, or "auto".</summary>
@@ -214,6 +264,58 @@ public sealed class SpeechEngine
         {
             one.Release();
             try { Directory.Delete(dir, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>Every word of a long recording (a WAV of 16 kHz) with its time, or why not. Beside `Transcribe`, not after it: a question can be spoken
+    /// while an hour of conversation is worked out. Nothing of what was said goes into a log.</summary>
+    /// <param name="part">A file name of its own beside the sound; what the engine writes there goes again.</param>
+    public async Task<(IReadOnlyList<(string Text, double Start, double End)>? Words, string? Error)> TranscribeWords(string wav, string part, string model, string? vad, string language,
+        SystemInfo pc, IGpuBackend backend, Action<double>? progress = null, CancellationToken ct = default)
+    {
+        var exe = ExecutableOverride ?? Binary(backend);
+        if (!File.Exists(exe)) return (null, L("De spraakengine ontbreekt in de app. Installeer WinAIMagic opnieuw."));
+        var json = part + ".json";
+        try
+        {
+            string? why = null;
+            bool card = SpeechPlanner.OnCard(pc);
+            // a card can refuse in ways no plan foresees; the processor always works
+            foreach (bool onCard in card ? new[] { true, false } : [false])
+            {
+                var line = new StringBuilder();
+                using var child = ChildProcess.Start(new ChildStart(exe, SpeechPlanner.WordArguments(model, vad, wav, part, language, onCard, Math.Max(4, pc.PerformanceCores)))
+                {
+                    Cwd = Path.GetDirectoryName(exe),
+                    OnOutput = (b, n) =>
+                    {
+                        foreach (char c in Encoding.UTF8.GetString(b, 0, n))
+                        {
+                            if (c != '\n') { if (line.Length < 2_000) line.Append(c); continue; }
+                            var s = line.ToString().Trim();
+                            line.Clear();
+                            if (Regex.Match(s, @"^whisper_print_progress_callback: progress =\s*(\d+)%") is { Success: true } m) progress?.Invoke(int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) / 100.0);
+                            // (a line that begins with a time is what was said)
+                            else if (!s.StartsWith('[') && s.StartsWith("whisper", StringComparison.Ordinal) && (s.Contains("error", StringComparison.OrdinalIgnoreCase) || s.Contains("failed", StringComparison.OrdinalIgnoreCase))) why = s;
+                        }
+                    },
+                });
+                using (ct.Register(child.KillTree))
+                {
+                    int code = await child.Exited;
+                    ct.ThrowIfCancellationRequested();
+                    if (code == 0 && File.Exists(json)) return (SpeechPlanner.Words(await File.ReadAllTextAsync(json, Encoding.UTF8, ct)), null);
+                }
+            }
+            return (null, L("De spraakherkenning lukte niet.") + (why == null ? "" : " " + LogFilter.Clean(why)));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception or JsonException or KeyNotFoundException)
+        {
+            return (null, LogFilter.Clean(e.Message));
+        }
+        finally
+        {
+            try { File.Delete(json); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
 

@@ -19,7 +19,7 @@ internal static class IntegrityLabel
     // keep the normal level, or it would run behind the fence too when the user starts it. What a fenced program writes gets the
     // fence's label from Windows by itself
     private static readonly byte[] OnFolder = Descriptor($"S:(ML;CI;NW;;;{Sid})"), OnFile = Descriptor($"S:(ML;;NW;;;{Sid})"),
-        OnOwnFolder = Descriptor($"S:(ML;OICI;NW;;;{Sid})"), None = Descriptor("S:");
+        OnOwnFolder = Descriptor($"S:(ML;OICI;NW;;;{Sid})"), OnClosed = Descriptor("S:(ML;OICI;NRNW;;;ME)"), None = Descriptor("S:");
 
     private static byte[] Descriptor(string sddl)
     {
@@ -60,6 +60,9 @@ internal static class IntegrityLabel
     public static int Set(string path, bool folder) => Apply(path, folder ? OnFolder : OnFile);
     /// <summary>A folder of the app's own (temp, caches): everything in it is the fence's.</summary>
     public static int SetOwn(string folder) => Apply(folder, OnOwnFolder);
+    /// <summary>A folder of the app's own that nothing behind the fence may even read, with everything that comes in it later (Opnames).
+    /// 0, or the error of Windows (a drive without NTFS knows no labels).</summary>
+    public static int Close(string folder) => Apply(Path.GetFullPath(folder), OnClosed);
     public static int Remove(string path) => Apply(path, None);
 
     private static int Apply(string path, byte[] descriptor) => SetFileSecurity(FolderWalk.Long(path), LabelInformation, descriptor) ? 0 : Marshal.GetLastWin32Error();

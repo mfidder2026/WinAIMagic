@@ -24,10 +24,10 @@ public sealed partial class AppState
     public event Action<Guid>? OpenRequested;
 
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? taskTimer;
-    private bool modelStartedByTasks, keptAwake;
+    private bool modelStartedByTasks, keptAwake, tasksAwake;
 
-    /// <summary>Tasks or a heartbeat that can go on with the window closed.</summary>
-    public bool HasBackgroundWork => Settings.Heartbeat || Tasks.Tasks.Any(t => t.Enabled)
+    /// <summary>Tasks, a heartbeat or a recording that can go on with the window closed.</summary>
+    public bool HasBackgroundWork => Recorder.IsActive || MeetingWork.Busy || Settings.Heartbeat || Tasks.Tasks.Any(t => t.Enabled)
         || (Settings.FeatureTelegram && Telegram.Token != null) || ShareWanted;
 
     /// <summary>Called once the window is there: the timer and the chat client's signals.</summary>
@@ -171,7 +171,7 @@ public sealed partial class AppState
         if (!last) return;
         KeepAwake(false);
         // the model a task loaded goes again, unless the user used it meanwhile or something else runs
-        if (modelStartedByTasks && Settings.TasksStopModel && !Chat.Busy && !ShareBusy) StopEngine();
+        if (modelStartedByTasks && Settings.TasksStopModel && !Chat.Busy && !ShareBusy && !MeetingUsesModel) StopEngine();
         modelStartedByTasks = false;
         Notify();
     }
@@ -254,9 +254,11 @@ public sealed partial class AppState
         OpenRequested?.Invoke(conversation);
     }
 
-    /// <summary>A task in progress keeps the PC awake (not the screen). Called on the UI thread, which lives as long as the app.</summary>
-    private void KeepAwake(bool on)
+    /// <summary>A task in progress, a recording or the work on one keeps the PC awake (not the screen). Called on the UI thread, which lives as long as the app.</summary>
+    private void KeepAwake(bool forTasks)
     {
+        tasksAwake = forTasks;
+        bool on = forTasks || Recorder.State == WinAIMagic.Studio.Meetings.MeetingRecorder.Phase.Recording || MeetingWork.Busy;
         if (on == keptAwake) return;
         keptAwake = on;
         SetThreadExecutionState(on ? EsContinuous | EsSystemRequired : EsContinuous);

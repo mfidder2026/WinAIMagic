@@ -89,6 +89,38 @@ public class CommandSandboxTests : ChatTest
     }
 
     /// <summary>The profile folder, a whole disk and the app's own data are never marked: commands run there as before, and say so.</summary>
+    /// <summary>The recordings (Opnames) are closed: to the tools by their path, and to a command behind the fence by Windows itself, also
+    /// when it reaches the file along a way that no words give away.</summary>
+    [Fact]
+    public async Task ToolsAreRefused()
+    {
+        var folder = Path.Combine(Paths.Meetings, "PROEF" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Paths.Meetings);
+        Assert.Equal(0, IntegrityLabel.Close(Paths.Meetings));
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var file = Path.Combine(folder, "transcript.json");
+            File.WriteAllText(file, "geheim-gesprek");
+            var picture = Path.Combine(folder, "beeld.png");
+            File.WriteAllBytes(picture, [1, 2, 3]);
+            Assert.Equal("geheim-gesprek", File.ReadAllText(file));
+            foreach (var path in new[] { file, folder, Paths.Meetings, Paths.MeetingsIndex })
+                Assert.Contains("closed to every tool", Assert.Throws<ToolError>(() => WorkspaceTools.Resolve(path)).Message);
+            WorkspaceTools.Current = Paths.AppData;
+            Assert.Contains("closed to every tool", Assert.Throws<ToolError>(() => WorkspaceTools.ReadFile(file, null, null, null)).Message);
+            Assert.DoesNotContain(picture, WorkspaceTools.NewImages(DateTime.UtcNow.AddMinutes(-1), picture), StringComparer.OrdinalIgnoreCase);
+            WorkspaceTools.Current = root;
+            Assert.StartsWith("Error: not run", await Run($"Get-Content '{file}'", 20));
+            // put together at run time: the words of the command say nothing
+            var hidden = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(file));
+            var o = await Run($"$p = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{hidden}')); [IO.File]::ReadAllText($p); 'klaar'", 20);
+            Assert.Contains("klaar", o);
+            Assert.DoesNotContain("geheim-gesprek", o);
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
     [Fact]
     public async Task TheHomeFolderAsWorkFolderKeepsItsKeys()
     {

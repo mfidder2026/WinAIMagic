@@ -240,6 +240,34 @@ public class SpeechTests : EngineTest
     }
 
     [Fact]
+    public async Task AConversationBecomesWordsWithTimes()
+    {
+        var wav = Path.Combine(Root, "a.wav");
+        var part = Path.Combine(Root, "hear.part");
+        var model = Model("goed");
+        Audio.WriteWav(wav, Tone(1));
+        var seen = new List<double>();
+        var (words, error) = await Engine().TranscribeWords(wav, part, model, model, "nl", Pc(16), FakeGpuBackend.Nvidia(16), seen.Add);
+        Assert.Null(error);
+        Assert.Equal(["Goedemorgen", "allemaal.", "nl", "kaart", "stil"], words!.Select(w => w.Text));      // what is no speech is gone
+        Assert.Equal((0.4, 0.75), (words![0].Start, words[0].End));
+        Assert.Equal([0.5], seen);
+        Assert.Equal(["a.wav", "settings.json", "speech.bin"], Directory.GetFiles(Root).Select(Path.GetFileName).Order());    // nothing of it stays
+        // a card that refuses; and a failure that tells nothing of what was said
+        (words, _) = await Engine().TranscribeWords(wav, part, Model("kaart stuk"), null, "de", Pc(16), FakeGpuBackend.Nvidia(16));
+        Assert.Equal(["de", "processor", "alles"], words!.Skip(2).Select(w => w.Text));
+        (words, error) = await Engine().TranscribeWords(wav, part, Model("kapot"), null, "nl", Pc(16), FakeGpuBackend.Nvidia(16));
+        Assert.Null(words);
+        Assert.Contains("failed to allocate", error);
+        Assert.False(File.Exists(Paths.SpeechLog));
+        // stopped: the engine goes at once
+        using var stop = new CancellationTokenSource(500);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Engine().TranscribeWords(wav, part, Model("traag"), null, "nl", Pc(16), FakeGpuBackend.Nvidia(16), ct: stop.Token));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
     public async Task AVoiceMessageFileBecomesText()
     {
         var ogg = Path.Combine(Root, "stem.ogg");
@@ -256,7 +284,11 @@ public class SpeechTests : EngineTest
     public void TheSpeechModelIsNoChatModel()
     {
         var c = ModelCatalog.Shared;
-        var m = Assert.Single(c.Speech);
+        // the first one hears words; the page Opnames has a second, that tells voices apart
+        Assert.Equal(["whisper-large-v3-turbo", SpeechEngine.VoicesId], c.Speech.Select(x => x.Id));
+        Assert.Equal(3, c.Speech[1].Files.Count);
+        Assert.Null(c.Model(SpeechEngine.VoicesId));
+        var m = c.Speech[0];
         Assert.DoesNotContain(m, c.All);
         Assert.Null(c.Model(m.Id));
         Assert.Equal(m, c.Find(m.Id));

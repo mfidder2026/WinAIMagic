@@ -103,9 +103,10 @@ public static class DocxCompose
     }
 
     /// `template`: a template's bytes, or null for the built-in plain house style.
-    public static Report Build(byte[]? template, string markdown, string to, ImageResolver? images = null)
+    /// `cover`: false leaves the title and the table of contents of the house style out.
+    public static Report Build(byte[]? template, string markdown, string to, ImageResolver? images = null, bool cover = true)
     {
-        var pkg = template != null ? new DocxPackage(template) : PlainTemplate();
+        var pkg = template != null ? new DocxPackage(template) : PlainTemplate(cover);
         var draft = new DocumentDraft(markdown);
         var model = new DocModel(pkg);
         var report = new Report();
@@ -200,7 +201,7 @@ public static class DocxCompose
     };
 
     /// Without a template of the project: a plain, tidy document with a title and a table of contents.
-    public static DocxPackage PlainTemplate()
+    public static DocxPackage PlainTemplate(bool cover = true)
     {
         var w = $"xmlns:w=\"{OOXML.WordNamespace}\"";
         const string toc = "<w:p><w:pPr><w:pStyle w:val=\"TOC1\"/></w:pPr><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>"
@@ -228,7 +229,7 @@ public static class DocxCompose
             + string.Concat(new[] { "top", "left", "bottom", "right", "insideH", "insideV" }.Select(b => $"<w:{b} w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"A6A6A6\"/>"))
             + "</w:tblBorders></w:tblPr></w:style></w:styles>";
         var document = $"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document {w} xmlns:r=\"{OOXML.Drawing["r"]}\"><w:body>"
-            + "<w:p><w:pPr><w:pStyle w:val=\"Title\"/></w:pPr><w:r><w:t>{{titel}}</w:t></w:r></w:p>" + toc
+            + (cover ? "<w:p><w:pPr><w:pStyle w:val=\"Title\"/></w:pPr><w:r><w:t>{{titel}}</w:t></w:r></w:p>" + toc : "")
             + "<w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr><w:r><w:t>-</w:t></w:r></w:p>"
             + "<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr>"
             + "</w:body></w:document>";

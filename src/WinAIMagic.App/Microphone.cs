@@ -5,9 +5,10 @@ namespace WinAIMagic.App;
 
 /// <summary>The default microphone as 16 kHz mono samples, through Windows' wave input (winmm), in pieces of 100 ms on a thread of its own.
 /// The sound stays in memory; nothing is written to disk here.</summary>
-public sealed class Microphone : IDisposable
+/// <param name="rate">Samples per second: 16,000 for a question, 48,000 for a recording.</param>
+public sealed class Microphone(int rate = Audio.Rate) : IDisposable
 {
-    private const int PieceSamples = Audio.Rate / 10;
+    private int PieceSamples { get; } = rate / 10;
     private const int Buffers = 8;
     private const int HeaderSize = 48;
     private const uint WaveMapper = 0xFFFFFFFF;
@@ -22,10 +23,32 @@ public sealed class Microphone : IDisposable
     /// <summary>Every piece of sound, on the microphone's thread.</summary>
     public Action<short[]>? OnPiece { get; set; }
 
+    /// <summary>What Windows calls the default microphone (at most 31 characters), or null when there is none.</summary>
+    public static string? DefaultName
+    {
+        get
+        {
+            // the wave mapper has a name of its own: ask which device it uses (DRVM_MAPPER_PREFERRED_GET)
+            if (waveInGetNumDevs() == 0) return null;
+            if (waveInMessage(new IntPtr(-1), 0x2015, out int device, out _) != 0 || device < 0) device = 0;
+            return waveInGetDevCaps((nuint)device, out var caps, Marshal.SizeOf<WaveInCaps>()) == 0 && caps.Name.Length > 0 ? caps.Name : null;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 2)]
+    private struct WaveInCaps
+    {
+        public short Maker, Product;
+        public int Driver;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name;
+        public int Formats;
+        public short Channels, Reserved;
+    }
+
     /// <summary>Opens the default microphone and starts; null, or the error code of Windows.</summary>
     public int? Start()
     {
-        var format = new WaveFormat { Tag = 1, Channels = 1, Rate = Audio.Rate, BytesPerSecond = Audio.Rate * 2, BlockAlign = 2, Bits = 16 };
+        var format = new WaveFormat { Tag = 1, Channels = 1, Rate = rate, BytesPerSecond = rate * 2, BlockAlign = 2, Bits = 16 };
         int r = waveInOpen(out handle, WaveMapper, ref format, IntPtr.Zero, IntPtr.Zero, 0);
         if (r != 0) return r;
         for (int i = 0; i < Buffers; i++)
@@ -94,6 +117,9 @@ public sealed class Microphone : IDisposable
         public short BlockAlign, Bits, Extra;
     }
 
+    [DllImport("winmm.dll")] private static extern int waveInGetNumDevs();
+    [DllImport("winmm.dll")] private static extern int waveInMessage(IntPtr handle, uint message, out int first, out int second);
+    [DllImport("winmm.dll", CharSet = CharSet.Unicode, EntryPoint = "waveInGetDevCapsW")] private static extern int waveInGetDevCaps(nuint device, out WaveInCaps caps, int size);
     [DllImport("winmm.dll")] private static extern int waveInOpen(out IntPtr handle, uint device, ref WaveFormat format, IntPtr callback, IntPtr instance, int flags);
     [DllImport("winmm.dll")] private static extern int waveInPrepareHeader(IntPtr handle, IntPtr header, int size);
     [DllImport("winmm.dll")] private static extern int waveInUnprepareHeader(IntPtr handle, IntPtr header, int size);

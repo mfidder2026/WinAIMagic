@@ -13,7 +13,6 @@ public sealed class LivePage : IPage
 {
     public FrameworkElement View { get; }
     private readonly AppState app;
-    private readonly BrandMark mark = new(44);
     private readonly TextBlock model = Ui.Label("", 17, Theme.Secondary);
     private readonly GaugeRing gauge = new(30, L("SCHRIJFSNELHEID"), L("tokens / s"), 210);
     private readonly TextBlock gpu = Stat(Theme.Accent), cpu = Stat(Theme.Cyan), ssd = Stat(Theme.Amber), hit = Stat(Theme.Mint), spread = Stat(Theme.Violet), heat = Stat(Theme.Pink);
@@ -28,7 +27,7 @@ public sealed class LivePage : IPage
     public LivePage(AppState app)
     {
         this.app = app;
-        var head = Ui.PageHead(mark, L("Live"), model, new StatusPill(app), new EngineButton(app));
+        var head = Ui.PageHead(Ui.PageIcon(Glyph.Live), L("Live"), model, new StatusPill(app), new EngineButton(app));
 
         var stats = new Grid { RowSpacing = 12, ColumnSpacing = 6 };
         for (int i = 0; i < 3; i++) stats.ColumnDefinitions.Add(new ColumnDefinition());
@@ -99,7 +98,6 @@ public sealed class LivePage : IPage
         var samples = app.Host.Metrics.Samples;
         var now = samples.Count > 0 ? samples[^1] : null;
         double rate = now?.TokensPerSec ?? 0;
-        mark.Active = rate > 0;
         // while an image is made the gauge counts its image tokens, on a scale that grows with them
         gauge.Maximum = app.Host.Metrics.Scale(30);
         gauge.SetLabel(app.Host.Metrics.MakingImage ? L("BEELDTOKENS") : L("SCHRIJFSNELHEID"));

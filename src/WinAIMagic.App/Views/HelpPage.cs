@@ -34,16 +34,17 @@ public sealed class HelpPage : IPage
             Fill();
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(search, L("Zoek in de hulp…"));
-        var left = Ui.V(10, Ui.H(8, Ui.Icon(Glyph.Help, 22, Theme.Brand), Ui.Label(L("Hulp"), 26, null, FontWeights.Bold, display: true)), search,
-            new ScrollViewer { Content = list, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }, nothing);
-        left.Width = 300;
-        left.Padding = new Thickness(Theme.PagePadding, 4, 16, Theme.PagePadding);
-        body.Padding = new Thickness(28, 4, Theme.PagePadding, Theme.PagePadding);
-        body.MaxWidth = 860;
+        var left = new Grid { RowSpacing = 10 };
+        foreach (var h in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star) }) left.RowDefinitions.Add(new RowDefinition { Height = h });
+        left.Children.Add(search);
+        left.Children.Add(nothing.At(1));
+        left.Children.Add(new ScrollViewer { Content = list, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }.At(2));
+        body.MaxWidth = 820;
         body.HorizontalAlignment = HorizontalAlignment.Left;
-        scroll = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        var line = new Border { Width = 1, Background = Theme.Solid(Microsoft.UI.Colors.White, 0.08) };
-        View = Ui.Row("auto,auto,*", 0, left, line, scroll);
+        var card = Ui.Card(body);
+        card.Margin = new Thickness(0, 0, Theme.PagePadding, Theme.PagePadding);
+        scroll = new ScrollViewer { Content = card, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        View = Ui.SplitPage(Ui.PageHead(Ui.PageIcon(Glyph.Help), L("Hulp"), Ui.Label(L("Kies een onderwerp, of zoek op een woord."), 14, Theme.Secondary, wrap: true)), left, 256, scroll);
         app.HelpRequested += () =>
         {
             current = app.HelpTopic;
@@ -65,7 +66,7 @@ public sealed class HelpPage : IPage
             {
                 Content = Ui.Row("auto,*", 10, Ui.Icon(IconOf(t.Icon), 15, on ? Theme.Brand : Theme.Secondary), Ui.Label(t.Title, 14, null, on ? FontWeights.SemiBold : null, wrap: true)),
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-                Background = on ? Theme.Solid(Microsoft.UI.Colors.White, 0.10) : new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                Background = on ? Theme.Solid(Theme.Accent, 0.28) : new SolidColorBrush(Microsoft.UI.Colors.Transparent),
                 BorderThickness = new Thickness(0), Padding = new Thickness(10, 7, 10, 7), CornerRadius = new CornerRadius(8),
             };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, t.Title);
@@ -81,7 +82,7 @@ public sealed class HelpPage : IPage
             body.Children.Add(Ui.Label(L("De hulpteksten ontbreken in deze versie van de app."), 15, wrap: true));
             return;
         }
-        body.Children.Add(Ui.H(10, Ui.Icon(IconOf(topic.Icon), 26, Theme.Brand), Ui.Label(topic.Title, 28, null, FontWeights.Bold, wrap: true, display: true)));
+        body.Children.Add(Ui.H(10, Ui.Icon(IconOf(topic.Icon), 22, Theme.Brand), Ui.Label(topic.Title, 24, null, FontWeights.Bold, wrap: true, display: true)));
         foreach (var block in HelpCenter.Blocks(topic.Body))
         {
             switch (block.Kind)
@@ -179,6 +180,7 @@ public sealed class HelpPage : IPage
         "Send" => Glyph.Send,
         "Robot" => Glyph.Robot,
         "Share" => Glyph.Share,
+        "Mic" => Glyph.Mic,
         _ => Glyph.Help,
     };
 }

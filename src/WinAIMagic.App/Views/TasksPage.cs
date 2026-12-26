@@ -20,15 +20,13 @@ public sealed class TasksPage : IPage
     {
         this.app = app;
         var add = Ui.Btn(L("Nieuwe taak…"), () => _ = TaskEditor.Show(app, null), Glyph.Add, Theme.Accent);
-        var help = Ui.IconBtn(Glyph.Help, () => app.OpenHelp("tasks"), L("Hulp bij dit onderdeel"));
-        var intro = Ui.Card(Ui.V(10,
-            Ui.Label(L("Een taak is een opdracht die het model zelf uitvoert, op een vast moment. Elke keer wordt het een gesprek dat je hieronder terugvindt. Een wijziging vraagt eerst jouw goedkeuring; je krijgt dan een melding."), 13, null, wrap: true),
-            Ui.Row("auto,*", 12, add, Ui.Caption(L("Of vraag het in een gesprek: \"Geef me elke werkdag om 8 uur mijn agenda.\""))),
-            heartbeat), null);
+        var intro = Ui.V(6,
+            Ui.Label(L("Een taak is een opdracht die het model zelf uitvoert, op een vast moment. Elke keer wordt het een gesprek dat je hieronder terugvindt. Een wijziging vraagt eerst jouw goedkeuring; je krijgt dan een melding."), 13, Theme.Secondary, wrap: true),
+            Ui.Caption(L("Of vraag het in een gesprek: \"Geef me elke werkdag om 8 uur mijn agenda.\"")),
+            heartbeat);
         View = Ui.Page(
-            Ui.PageHead(Ui.PageIcon(Glyph.Tasks), L("Taken"), Ui.Label(L("Wat het model zelf doet, op een vast moment."), 14, Theme.Secondary, wrap: true), help),
-            intro,
-            Ui.Card(list, L("Taken"), Glyph.Tasks, Theme.Violet),
+            Ui.PageHead(Ui.PageIcon(Glyph.Tasks), L("Taken"), Ui.Label(L("Wat het model zelf doet, op een vast moment."), 14, Theme.Secondary, wrap: true), add),
+            Ui.Card(Ui.V(12, intro, list), L("Taken"), Glyph.Tasks, Theme.Violet),
             Ui.Card(runs, L("Laatste uitvoeringen"), Glyph.Clock, Theme.Mint));
         app.Watch(View, Refresh);
     }

@@ -155,6 +155,11 @@ def notices():
             parts.append(f"\n## {name} (image engine)\n\n```\n{path.read_text(encoding='utf-8', errors='replace').strip()}\n```\n")
     parts.append("\n## Whisper speech model\n\nThe speech model the app downloads (Whisper large-v3-turbo, in the format of the speech "
                  "engine) is published by OpenAI under the MIT licence.\n")
+    parts.append("\n## Models that tell voices apart\n\nThe app downloads them when the user asks for them (the page Recordings):\n\n"
+                 "- pyannote segmentation 3.0, Copyright (c) 2022 CNRS, MIT licence, in the ONNX format of the sherpa-onnx project.\n"
+                 "- WeSpeaker voxceleb-resnet34-LM (https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM), by the WeSpeaker project, "
+                 "under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). It is used unchanged.\n"
+                 "- Silero VAD, Copyright (c) 2020-present Silero Team, MIT licence, in the format of the speech engine.\n")
     parts.append("\n## NVIDIA CUDA Toolkit runtime libraries\n\ncuBLAS and cuBLASLt are redistributed under the NVIDIA CUDA Toolkit EULA "
                  "(Attachment A). They are used only by this application.\n")
     # the search index over the conversations

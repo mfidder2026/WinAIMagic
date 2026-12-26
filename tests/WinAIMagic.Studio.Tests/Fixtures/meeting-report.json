@@ -1,0 +1,397 @@
+{
+  "actions" : [
+    {
+      "day" : "2027-01-14T23:00:00Z",
+      "done" : false,
+      "due" : "voor vrijdag",
+      "edited" : false,
+      "id" : "18A24A40-D48B-4078-823E-6137AADCCBFC",
+      "owner" : "S2",
+      "sources" : [
+        15,
+        17
+      ],
+      "text" : "Offerte opvragen bij twee verhuurders voor een tent van 6 bij 12 meter, inclusief opbouwen"
+    },
+    {
+      "day" : "2027-01-12T23:00:00Z",
+      "done" : false,
+      "due" : "morgen",
+      "edited" : false,
+      "id" : "9A60612D-575D-4F9A-BEA3-D12F153872BE",
+      "owner" : "S1",
+      "sources" : [
+        21
+      ],
+      "text" : "Bellen met de gemeente over het veld naast het sportpark"
+    },
+    {
+      "day" : "2027-01-31T23:00:00Z",
+      "done" : false,
+      "due" : "1 februari",
+      "edited" : false,
+      "id" : "BE52DBCE-497A-4A46-8D12-80AD10806FD0",
+      "owner" : "S3",
+      "sources" : [
+        30
+      ],
+      "text" : "Poster maken met het sjabloon van vorig jaar"
+    },
+    {
+      "day" : "2027-01-18T23:00:00Z",
+      "done" : false,
+      "due" : "dinsdag",
+      "edited" : false,
+      "id" : "CCCA1942-A5B8-4C57-B955-05351455B4E3",
+      "owner" : "S2",
+      "sources" : [
+        38,
+        39
+      ],
+      "text" : "Vragen bij de bakker of hij weer meedoet, het dubbele kan maken en zelf iemand meeneemt voor de verkoop"
+    },
+    {
+      "day" : "2027-01-30T23:00:00Z",
+      "done" : false,
+      "due" : "aan het eind van de maand",
+      "edited" : false,
+      "id" : "B759D5D8-9AD6-46CE-8172-6D5C73D8CDB2",
+      "owner" : "S3",
+      "sources" : [
+        46,
+        47
+      ],
+      "text" : "Tekst schrijven voor de nieuwsbrief met datum en aanmelding voor de workshops"
+    },
+    {
+      "done" : false,
+      "edited" : false,
+      "id" : "0EE5F051-B91D-4A51-9DFC-B91C5B642691",
+      "sources" : [
+        49,
+        50
+      ],
+      "text" : "EHBO-koffer nagekeken worden voor de open dag"
+    }
+  ],
+  "chapters" : [
+    {
+      "edited" : false,
+      "icon" : "calendar",
+      "id" : "49F5094A-6621-4AD0-AFAD-5E6C50519EE2",
+      "points" : [
+        {
+          "edited" : false,
+          "id" : "C8CE62AD-DE1C-4F68-9A58-89058059B747",
+          "lead" : "Datum gekozen",
+          "sources" : [
+            9,
+            12
+          ],
+          "text" : "Zaterdag 17 april is gekozen, van tien uur tot vier uur."
+        },
+        {
+          "edited" : false,
+          "id" : "4A9AB770-AAFB-4305-BB17-B35DD10F20F1",
+          "lead" : "10 april afgewezen",
+          "sources" : [
+            7,
+            8
+          ],
+          "text" : "Op 10 april is de voorjaarsmarkt in het dorp, waardoor er vorig jaar en twee jaar geleden weinig bezoekers waren."
+        },
+        {
+          "edited" : false,
+          "id" : "A9C9AE8E-AB00-43EA-9B38-707D075C1B49",
+          "lead" : "Bezoekersdoel",
+          "sources" : [
+            4,
+            5
+          ],
+          "text" : "Samira verwacht dit jaar 500 bezoekers als het weer meezit. Joost vindt dit ambitieus, maar denkt dat een betere poster kan helpen."
+        }
+      ],
+      "start" : 36.400000000000006,
+      "title" : "Datum en bezoekers"
+    },
+    {
+      "edited" : false,
+      "icon" : "building",
+      "id" : "B124A46B-3A8B-4C73-B8BA-B161154A6E43",
+      "points" : [
+        {
+          "edited" : false,
+          "id" : "125DDC88-782F-4832-B583-F64E59F5B07B",
+          "lead" : "Tent groter",
+          "sources" : [
+            13
+          ],
+          "text" : "Vorig jaar was de tent te klein en stonden mensen in de regen. Joost stelt een tent van 6 bij 12 meter voor."
+        },
+        {
+          "edited" : false,
+          "id" : "5AEC7064-4EFC-4368-BD81-CD61F5F0C9B5",
+          "lead" : "Offerte tent",
+          "sources" : [
+            15,
+            16,
+            17
+          ],
+          "text" : "Joost vraagt bij twee verhuurders een offerte op en let erop of het opbouwen erbij in zit."
+        },
+        {
+          "edited" : false,
+          "id" : "1F1414C8-52A8-44BA-8463-168EF0CB4D62",
+          "lead" : "Parkeren",
+          "sources" : [
+            18,
+            19
+          ],
+          "text" : "Vorig jaar stond de hele straat vol en klaagde de buurman. Het veld naast het sportpark is van de gemeente."
+        },
+        {
+          "edited" : false,
+          "id" : "A993E630-B6A6-4074-8209-587F71D784E6",
+          "lead" : "Veld en borden",
+          "sources" : [
+            21,
+            22
+          ],
+          "text" : "Marieke belt morgen met de gemeente over het veld. Als dat mag, worden borden bij de rotonde neergezet. Er staan er ongeveer acht in de schuur."
+        }
+      ],
+      "start" : 105.20000000000002,
+      "title" : "Tent en parkeren"
+    },
+    {
+      "edited" : false,
+      "icon" : "list",
+      "id" : "5749D807-8483-4DFE-843D-CAE51EF45B19",
+      "points" : [
+        {
+          "edited" : false,
+          "id" : "C56BC426-7100-4414-882F-9EC6F905B9C2",
+          "lead" : "Drie workshops",
+          "sources" : [
+            23
+          ],
+          "text" : "Samira wil dit jaar drie workshops doen: bloembollen, moestuin en kransen maken. Vorig jaar zaten de twee workshops binnen een kwartier vol."
+        },
+        {
+          "edited" : false,
+          "id" : "F6AC1D29-D398-4EE4-B6B8-4F8E35DEA822",
+          "lead" : "Capaciteit en prijs",
+          "sources" : [
+            25,
+            27,
+            29
+          ],
+          "text" : "Er kunnen twaalf mensen per workshop meedoen. Een workshop kost 5 euro per persoon, betaald bij de aanmelding."
+        },
+        {
+          "edited" : false,
+          "id" : "3C83BEB7-DC7A-4437-92D3-E74969BF68C2",
+          "lead" : "Poster",
+          "sources" : [
+            30
+          ],
+          "text" : "Samira maakt de poster zelf met het sjabloon van vorig jaar. Hij is klaar op 1 februari."
+        }
+      ],
+      "start" : 179.60000000000005,
+      "title" : "Workshops en poster"
+    },
+    {
+      "edited" : false,
+      "icon" : "chat",
+      "id" : "AAA4F1FC-8CAB-497A-ADE3-B8FAF8AAEFB7",
+      "points" : [
+        {
+          "edited" : false,
+          "id" : "19F7BEA3-FAA4-476E-AD52-43F1D7F33A47",
+          "lead" : "Bakker",
+          "sources" : [
+            35,
+            38,
+            39
+          ],
+          "text" : "De bakker had vorig jaar appeltaart, die was binnen een uur op. Joost vraagt dinsdag of hij weer meedoet, het dubbele kan maken en zelf iemand meeneemt voor de verkoop."
+        },
+        {
+          "edited" : false,
+          "id" : "B6FB7B52-4F84-468E-9A58-8A68FA02FE9D",
+          "lead" : "Muziek onduidelijk",
+          "sources" : [
+            40,
+            42,
+            43,
+            44
+          ],
+          "text" : "Er is een bandje uit het dorp dat voor de reiskosten wil spelen. Of er een vergunning nodig is, weten Marieke, Joost en Samira niet."
+        },
+        {
+          "edited" : false,
+          "id" : "2046B143-ECF5-453C-B4D7-70FFF06D5212",
+          "lead" : "Nieuwsbrief",
+          "sources" : [
+            46,
+            47,
+            48
+          ],
+          "text" : "De nieuwsbrief gaat naar 2.200 adressen. Samira schrijft de tekst aan het eind van de maand en zet erin dat mensen zich voor de workshops moeten aanmelden, met het bedrag erbij."
+        }
+      ],
+      "start" : 272.8,
+      "title" : "Eten, muziek en nieuwsbrief"
+    },
+    {
+      "edited" : false,
+      "icon" : "people",
+      "id" : "F140EB9D-0037-47B0-80EE-96A2D4DFAE0C",
+      "points" : [
+        {
+          "edited" : false,
+          "id" : "EB180955-A022-4548-8D2C-1CDC79F6D2F8",
+          "lead" : "Koffie op dezelfde plek",
+          "sources" : [
+            55,
+            60
+          ],
+          "text" : "De koffie stond vorig jaar achterin bij de kamerplanten, waardoor iedereen de hele winkel doorliep. Die plek wordt behouden."
+        },
+        {
+          "edited" : false,
+          "id" : "470CAE4E-954B-4B3E-8C4A-75FFD2352BD8",
+          "lead" : "Verkoop vorig jaar",
+          "sources" : [
+            58,
+            59
+          ],
+          "text" : "Er werd ongeveer 30 procent meer verkocht dan op een gewone zaterdag in april, vooral potgrond en vaste planten. De helft van de kortingsbonnen is ingeleverd."
+        },
+        {
+          "edited" : false,
+          "id" : "034BB95E-F360-40F8-B765-5F6D32F819C2",
+          "lead" : "Personeel en kassa",
+          "sources" : [
+            52,
+            54
+          ],
+          "text" : "Marieke rekent op negen medewerkers en een paar vrijwilligers. Vorig jaar waren er zeven en dat was te weinig. Er blijven twee kassa's de hele dag open."
+        },
+        {
+          "edited" : false,
+          "id" : "96D641F9-DEC9-4A93-98FC-A629115C8AF3",
+          "lead" : "Kinderen en snoeien",
+          "sources" : [
+            61,
+            62,
+            65
+          ],
+          "text" : "De verftafel voor kinderen liep vorig jaar de hele dag door. De uitleg over snoeien bij de fruitbomen werd door klanten goed gevonden."
+        }
+      ],
+      "start" : 391.6,
+      "title" : "Inrichting en personeel"
+    }
+  ],
+  "decisions" : [
+    {
+      "edited" : false,
+      "id" : "64674FC5-21FF-4449-8539-53C0108CABAC",
+      "lead" : "Datum en tijden",
+      "sources" : [
+        12
+      ],
+      "text" : "De open dag is zaterdag 17 april, van tien uur tot vier uur."
+    },
+    {
+      "edited" : false,
+      "id" : "858BDDCD-CD85-4248-AB61-30405CA32BD2",
+      "lead" : "Workshopprijs",
+      "sources" : [
+        29
+      ],
+      "text" : "Een workshop kost 5 euro per persoon, en dat betaal je bij de aanmelding."
+    },
+    {
+      "edited" : false,
+      "id" : "BD35AC65-76B1-487C-B457-6BF3A33C4C52",
+      "lead" : "Geen ponyrijden",
+      "sources" : [
+        33
+      ],
+      "text" : "Ponyrijden wordt niet gedaan vanwege gedoe met de verzekering."
+    },
+    {
+      "edited" : false,
+      "id" : "448919B3-F059-492E-AA7A-5A821789BFDE",
+      "lead" : "Koffie op dezelfde plek",
+      "sources" : [
+        60
+      ],
+      "text" : "De koffie blijft op dezelfde plek als vorig jaar."
+    }
+  ],
+  "editedTexts" : [
+
+  ],
+  "facts" : [
+    {
+      "label" : "bezoekers vorig jaar",
+      "sources" : [
+        3
+      ],
+      "value" : "340"
+    },
+    {
+      "label" : "budget dit jaar",
+      "sources" : [
+        3
+      ],
+      "value" : "2.500 euro"
+    },
+    {
+      "label" : "prijs per workshop",
+      "sources" : [
+        27,
+        29
+      ],
+      "value" : "5 euro"
+    }
+  ],
+  "intro" : "Marieke, Joost en Samira bespraken de open dag van het tuincentrum. Vorig jaar kwamen er 340 bezoekers en werd er 1.900 euro uitgegeven. Het budget voor dit jaar is 2.500 euro. De datum, de tijden, de workshops en de poster werden besproken.",
+  "kind" : "meeting",
+  "openQuestions" : [
+    {
+      "edited" : false,
+      "id" : "1EB02E14-E274-4203-92C4-B7C55E11749A",
+      "lead" : "",
+      "sources" : [
+        42,
+        45
+      ],
+      "text" : "Is er een vergunning nodig voor livemuziek?"
+    },
+    {
+      "edited" : false,
+      "id" : "36A7EA12-7F49-4B89-96BA-DECA1A62A7A1",
+      "lead" : "",
+      "sources" : [
+        50
+      ],
+      "text" : "Wie kijkt de EHBO-koffer na voor de open dag?"
+    }
+  ],
+  "outcome" : "De open dag is vastgesteld op zaterdag 17 april van tien tot vier uur en de voorbereidingen zijn verdeeld.",
+  "quote" : {
+    "source" : 9,
+    "text" : "Dan nemen we 17 april."
+  },
+  "removed" : [
+
+  ],
+  "revision" : 1,
+  "title" : "Open dag tuincentrum 17 april",
+  "transcript" : 1
+}
