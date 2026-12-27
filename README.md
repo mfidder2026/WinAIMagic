@@ -18,13 +18,13 @@
 
 ![A chat with Ling-3.0-tiny, running on a laptop processor without a graphics card](docs/screenshots/chat.png)
 
-*A real answer from a 5 GB model on a laptop processor (AMD Ryzen 9 4900H), without a graphics card: 21 tokens per second, faster than most people read.*
+*A real answer from a 5 GB model on a laptop processor (AMD Ryzen 9 4900H), without a graphics card: 24 tokens per second, faster than most people read.*
 
 WinAIMagic is one app that downloads an AI model, starts it and lets you work with it: chat, make files in a folder, write Word documents, make images. Small models run on a laptop. Very large ones start too: what does not fit in the graphics card and memory streams from the SSD, slower but working.
 
 ## Install in five minutes
 
-1. **[Download WinAIMagic-Setup](https://github.com/mfidder2026/WinAIMagic/releases/latest)** (173 MB) and run it. No administrator rights are needed.
+1. **[Download WinAIMagic-Setup](https://github.com/mfidder2026/WinAIMagic/releases/latest)** (174 MB) and run it. No administrator rights are needed.
 2. Windows may show a blue SmartScreen warning, because the setup is not code-signed yet. Choose **More info**, then **Run anyway**. The `.sha256` beside the download lets you check the file.
 3. Open **Models**, choose a model and press **Download**. On a laptop, start with **Ling-3.0-tiny Q4** (5 GB).
 4. Press **Start this model** and ask your first question.
@@ -56,9 +56,17 @@ The Models page shows for every model whether it fits in your PC's memory or str
 
 ![Qwen4-35B made a small website in a work folder, on a PC without a graphics card](docs/screenshots/work-folder.png)
 
-*The page it made, on the same PC without a graphics card. This took just under 6 minutes from question to finished file.*
+*The page it made, on the same PC without a graphics card. This took about 5 minutes from question to finished file.*
 
 <p align="center"><img src="docs/screenshots/bakery.png" width="620" alt="The bakery website the model made"></p>
+
+**Record a conversation.** You get a transcript with speakers, and a report with chapters, decisions, actions and open questions. The sound and the text stay on this PC.
+
+![The report of a recording, written by Qwen4-35B on a PC without a graphics card](docs/screenshots/recording-report.png)
+
+![The transcript of the same recording](docs/screenshots/recording-transcript.png)
+
+*An invented conversation, spoken by three of Windows' voices; two that are much alike were heard as one speaker. Not yet tried by us with real people or a microphone. Compare the report with the transcript before you rely on it.*
 
 **See what your PC does.** Speed, processor, memory and SSD, live.
 
@@ -72,7 +80,6 @@ The Models page shows for every model whether it fits in your PC's memory or str
 
 - **Documents:** from notes and attachments to a Word file in your own house style.
 - **Images** from a description. Seconds on a graphics card, minutes on a processor.
-- **Recordings** (from 1.14.60): record a conversation, get a transcript with speakers and a report with actions, all on this PC. Tried by us with Windows' voices, not yet with real people or a microphone. Two voices that are much alike can end up as one speaker.
 - **Tasks** at a set time, with a Windows notification.
 - **Search** in all your conversations, and an optional memory.
 - **Sharing** with colleagues in their browser, with VS Code, or with your own phone.
