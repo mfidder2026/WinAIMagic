@@ -87,6 +87,8 @@ The questions as they were asked:
 
 **Not needed:** `295a304` (Studio icon has room), `40fd4d6` (research), `ebd5ff7` (checked), the Mac's test copy of the app, and the version commits.
 
+Released as WinAIMagic 1.14.60 (2026-12-27), with the same NVIDIA pack again (sha256 `cac64cc2…`). The release 1.14.57 is gone from GitHub, its tag stays.
+
 ### From `747fa95` (in Mac 1.14.56): the shared chat stays out of the own network
 
 Only the security parts of that commit, on the owner's request (2026-12-23). The marker stayed at `ca0b606` then: `295a304` and `08a2050` (Mac 1.14.55), `2f62e3a` (the chat stands still) and `8e7a8f3` (Mac 1.14.56), and the rest of `747fa95` (drafts, questions before losing work, long command output, large files, speed, texts) still have to be looked at.
