@@ -43,13 +43,15 @@ public class AppToolsTests : ChatTest
         base.Dispose();
     }
 
-    private async Task<(ChatClient Chat, List<Approval> Asked)> Run(bool allow, params Func<HttpResponseMessage>[] script)
+    private async Task<(ChatClient Chat, List<Approval> Asked)> Run(bool allow, params Func<HttpResponseMessage>[] script) => await Ask("doe het", allow, script);
+
+    private async Task<(ChatClient Chat, List<Approval> Asked)> Ask(string text, bool allow, params Func<HttpResponseMessage>[] script)
     {
         var engine = new FakeEngine(script);
         var chat = new ChatClient(engine.Client);
         var asked = new List<Approval>();
         chat.AskUser = (a, _) => { asked.Add(a); return Task.FromResult(new ApprovalAnswer(allow)); };
-        chat.Send("doe het", [], C.Id, store, Base);
+        chat.Send(text, [], C.Id, store, Base);
         await chat.Completion;
         return (chat, asked);
     }
@@ -78,7 +80,10 @@ public class AppToolsTests : ChatTest
         var system = new ChatClient().RequestMessages([])[0]!["content"]!.GetValue<string>();
         Assert.Contains("WinAIMagic", system);
         Assert.Contains("app_action", system);
-        Assert.Contains("create_skill", system);
+        // a skill is made only when the user asks: the prompt does not bring it up (AskingForASkill)
+        Assert.DoesNotContain("create_skill", system);
+        // that it writes an ordinary text itself comes before the app's part
+        Assert.True(system.IndexOf("assistent voor alles", StringComparison.Ordinal) is var general and >= 0 && general < system.IndexOf("Je draait in WinAIMagic", StringComparison.Ordinal));
         var names = ChatClient.CurrentTools().Select(t => t!["function"]!["name"]!.GetValue<string>()).ToList();
         Assert.Equal(["app_help", "app_status", "app_action", "create_skill", "use_skill"], names);
         // without skills, no create_skill; with the switch off, nothing of this
@@ -102,7 +107,7 @@ public class AppToolsTests : ChatTest
     [Fact]
     public async Task ASkillGoesToTheSkillsFolder()
     {
-        var (_, asked) = await Run(true,
+        var (_, asked) = await Ask("Maak een skill voor C64-assembler", true,
             () => Call("create_skill", new JsonObject { ["name"] = "C64 Assembler", ["description"] = "Programmeren in 6502-assembler voor de C64", ["instructions"] = "Bouw met cl65 -t c64 main.s." }, "s"),
             () => Say("De skill staat klaar."));
         Assert.Equal("Skill maken: c64-assembler", Assert.Single(asked).Title);
@@ -118,6 +123,55 @@ public class AppToolsTests : ChatTest
             () => Call("create_skill", new JsonObject { ["name"] = "c64-assembler", ["description"] = "x", ["instructions"] = "anders" }, "t"),
             () => Say("Goed."));
         Assert.Contains("Bouw met cl65", File.ReadAllText(file));
+    }
+
+    private static JsonObject ASkill => new() { ["name"] = "mail-buren", ["description"] = "Mail aan de buren", ["instructions"] = "Schrijf kort." };
+
+    /// <summary>Ling made a skill of "write a short email to my neighbours" and the email never came. Without the user speaking of a
+    /// skill the tool does not go along, and a model that calls it anyway gets no card, only the word to answer.</summary>
+    [Fact]
+    public async Task NoSkillForAPlainQuestion()
+    {
+        var (_, asked) = await Ask("Schrijf een korte e-mail aan mijn buren", true,
+            () => Call("create_skill", ASkill, "s"),
+            () => Say("Beste buren, ..."));
+        Assert.Empty(asked);
+        Assert.False(Directory.Exists(Path.Combine(Paths.UserSkills, "mail-buren")));
+        Assert.Contains("did not ask for one", Results[0]);
+        Assert.Equal("Beste buren, ...", C.Messages[^1].Text);
+    }
+
+    /// <summary>The tool in the requests themselves: not for a plain question, there from the moment the user asks, and still there after.</summary>
+    [Fact]
+    public async Task TheSkillToolGoesAlongWhenAsked()
+    {
+        async Task<bool> Offered(string text)
+        {
+            var engine = new FakeEngine(() => Say("Goed."));
+            var chat = new ChatClient(engine.Client);
+            chat.Send(text, [], C.Id, store, Base);
+            await chat.Completion;
+            var names = engine.Requests[0]["tools"]!.AsArray().Select(t => t!["function"]!["name"]!.GetValue<string>()).ToList();
+            Assert.Contains("app_action", names);
+            Assert.Contains("use_skill", names);
+            return names.Contains("create_skill");
+        }
+        Assert.False(await Offered("Hoe laat gaat de zon onder?"));
+        Assert.True(await Offered("Maak daar een skill van"));
+        Assert.True(await Offered("Zet er ook een voorbeeld in"));
+    }
+
+    [Fact]
+    public void AskingForASkill()
+    {
+        static bool Asks(string text, ChatRole role = ChatRole.User, bool? automatic = null) =>
+            AppTools.AsksForSkill([new ChatMessage { Role = role, Text = text, Automatic = automatic }]);
+        foreach (var yes in new[] { "Maak een skill voor C64", "Create a skill", "Erstelle einen Skill", "Crée un skill", "pas mijn c64-skill aan", "SKILLS?" }) Assert.True(Asks(yes), yes);
+        foreach (var no in new[] { "Schrijf een e-mail", "a skilled worker", "a skillful cook", "" }) Assert.False(Asks(no), no);
+        // the model's own words, a tool's result and the app's messages do not count
+        Assert.False(Asks("Zal ik een skill maken?", ChatRole.Assistant));
+        Assert.False(Asks("make a skill", ChatRole.Tool));
+        Assert.False(Asks("make a skill", automatic: true));
     }
 
     [Fact]

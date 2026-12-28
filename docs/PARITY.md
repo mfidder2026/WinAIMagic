@@ -1,4 +1,4 @@
-# Parity with MacAIMagic 1.14.60 (WinAIMagic 1.14.60)
+# Parity with MacAIMagic 1.14.60 (WinAIMagic 1.14.61)
 
 How this version relates to MacAIMagic at commit `5bfc546`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
 
@@ -64,6 +64,15 @@ The questions as they were asked:
 | `Support/Slowdown` | `Engine/Slowdown`, `App/Views/SlowdownBanner` | Adapted: VRAM taken by another program, RAM, battery and charger, power plan, a processor held back |
 | `Support/AppLog`, `Views/LogsView` | `Core/Support/AppLog`, `App/AppLogging`, `App/Views/LogPage` | Done |
 | `Support/SuperVoice`, `Views/SuperVoiceViews` | none | Waits until the owner has heard it on the Mac |
+
+## Changed here, for the Mac to take over
+
+**A skill only when the user asks** (WinAIMagic 1.14.61). Ling-3.0-tiny made a skill of plain questions ("write a short email to my neighbours"), and after a no the email did not always come.
+
+- `create_skill` goes along only from the moment the user's own words in the conversation have "skill" in them (`AppTools.AsksForSkill`), and a call without that gets no card. The system prompt no longer brings it up; the tool's description says it all.
+- With the tool gone Ling sometimes refused the email or how to boil an egg, as not being about the app. The app's part of the prompt now begins with what the model is for: answering, explaining and writing texts, itself and right away.
+- Measured with Ling-3.0-tiny Q4 on this PC's processor, through the chat code with the skills, app and system tools on, no web and no folder, English and Dutch: before, a skill was tried in 2 of 5 plain questions (5 of 8 in the app the day before); now in 0 of 18, each answered. Both requests for a skill made one. No other model was run.
+- The first time the user says "skill" halfway a conversation, the tool list changes and the engine reads that conversation again once.
 
 ## Taken over since the first port
 

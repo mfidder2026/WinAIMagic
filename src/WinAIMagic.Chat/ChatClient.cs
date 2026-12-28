@@ -998,12 +998,14 @@ public sealed class ChatClient(HttpClient? http = null)
             case "create_skill":
                 {
                     if (!Settings.Shared.Skills) return ("Skills are off in the user's settings (Systeembeheer). Tell the user they can turn them on.", true);
+                    if (store.Find(id) is not { } talk || !AppTools.AsksForSkill(talk.Messages))
+                        return ("No skill was made: the user did not ask for one. Do not try again. Do what the user asked in their last message now, in your answer.", true);
                     if (AppTools.Skill(call) is not { } skill) return ("Error: give a name (letters, digits, hyphens), a description and the instructions.", false);
                     var replaces = AppTools.Replaces(skill.Name);
                     var title = replaces == "own" ? L($"Eigen skill vervangen: {skill.Name}")
                         : replaces == "builtin" ? L($"Eigen versie van de ingebouwde skill: {skill.Name}") : L($"Skill maken: {skill.Name}");
                     if (!Settings.Shared.AutoApprove && !await Ask(new Approval(id, call, title, skill.Text), ct))
-                        return ("The user did not approve this skill. Ask what they want changed.", true);
+                        return ("The user did not approve this skill. Do not make it again unless they ask. If their message asked for something else, answer that now; otherwise ask what they want changed.", true);
                     var file = AppTools.WriteSkill(skill.Name, skill.Text);
                     return ($"Skill {skill.Name} saved as {file}. It is in the skill list from the next message on and loads with use_skill. Tell the user where it is (Settings, Systeembeheer, Open map) and that they can change it there.", false);
                 }
@@ -1565,6 +1567,9 @@ public sealed class ChatClient(HttpClient? http = null)
     {
         var tools = CurrentTools();
         if (RunWeb) return tools;
+        // making a skill is there from the moment the user speaks of one, and stays for the rest of the conversation
+        if (!(RunConversation is { } own && runStore?.Find(own) is { } talk && AppTools.AsksForSkill(talk.Messages))
+            && tools.FirstOrDefault(t => t!["function"]!["name"]!.GetValue<string>() == AppTools.CreateSkill) is { } create) tools.Remove(create);
         if (Tasks != null && RunStudio is not { IsLead: false }) tools.Add(TaskTool.Definition);
         if (MemorySection != null) tools.Add(Memory.Definition);
         // connectors: only when one is switched on, and then the tools of those this conversation loaded
@@ -1643,7 +1648,7 @@ public sealed class ChatClient(HttpClient? http = null)
             system += "\n\n" + (RunWeb ? ChatTexts.KeepGoingShared : ChatTexts.KeepGoing) + look + noTools;
         }
         // Instellingen → Systeembeheer: nothing is added while they are off
-        if (s.AppTools && !RunWeb) system += "\n\n" + AppTools.PromptSection(s.Skills);
+        if (s.AppTools && !RunWeb) system += "\n\n" + AppTools.PromptSection();
         if (s.SystemManagement && !RunWeb) system += "\n\n" + SystemTools.PromptSection();
         // also as this conversation first saw it: a skill the model rewrites must not change the start of the prompt
         if (s.Skills && FrozenNotes("skills", () => Skills.PromptSection(Skills.All) is { Length: > 0 } t ? t : null) is { } section) system += "\n\n" + section;
