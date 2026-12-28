@@ -74,6 +74,8 @@ The questions as they were asked:
 - Measured with Ling-3.0-tiny Q4 on this PC's processor, through the chat code with the skills, app and system tools on, no web and no folder, English and Dutch: before, a skill was tried in 2 of 5 plain questions (5 of 8 in the app the day before); now in 0 of 18, each answered. Both requests for a skill made one. No other model was run.
 - The first time the user says "skill" halfway a conversation, the tool list changes and the engine reads that conversation again once.
 
+Released as WinAIMagic 1.14.61 (2026-12-28), with the same NVIDIA pack again (sha256 `cac64cc2…`). The release 1.14.60 is gone from GitHub, its tag stays.
+
 ## Taken over since the first port
 
 ### Up to `5bfc546` (Mac 1.14.55 to 1.14.60): Opnames, chat repairs, one style for every page
