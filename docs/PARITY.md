@@ -99,7 +99,7 @@ Released as WinAIMagic 1.14.61 (2026-12-28), with the same NVIDIA pack again (sh
 
 Not taken over: the banner over the sidebar (`4dca5ea`; it does not overlap here), Splash and MacSeek (Mac only), the pictures and READMEs. The rest of `74f86c4` came from WinAIMagic up to 1.14.61.
 
-Released as WinAIMagic 1.14.66 (2026-12-29), with the same NVIDIA pack again (sha256 `cac64cc2…`), and installed over 1.14.16 on the owner's PC, where Ling-3.0-tiny answered.
+Released as WinAIMagic 1.14.66 (2026-12-29), with the same NVIDIA pack again (sha256 `cac64cc2…`), and installed over 1.14.16 on the owner's PC, where Ling-3.0-tiny answered. The release 1.14.61 is gone from GitHub, its tag stays.
 
 ### Up to `5bfc546` (Mac 1.14.55 to 1.14.60): Opnames, chat repairs, one style for every page
 
