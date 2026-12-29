@@ -27,7 +27,7 @@ public sealed partial class AppState
     private bool modelStartedByTasks, keptAwake, tasksAwake;
 
     /// <summary>Tasks, a heartbeat or a recording that can go on with the window closed.</summary>
-    public bool HasBackgroundWork => Recorder.IsActive || MeetingWork.Busy || Settings.Heartbeat || Tasks.Tasks.Any(t => t.Enabled)
+    public bool HasBackgroundWork => Recorder.IsActive || MeetingWork.Busy || Settings.MeetingsOffer || Settings.Heartbeat || Tasks.Tasks.Any(t => t.Enabled)
         || (Settings.FeatureTelegram && Telegram.Token != null) || ShareWanted;
 
     /// <summary>Called once the window is there: the timer and the chat client's signals.</summary>
@@ -36,6 +36,7 @@ public sealed partial class AppState
         if (taskTimer != null) return;
         Chat.Tasks = Tasks;
         Notifier.SetUp(this);
+        ApplyCallOffers();
         Chat.Finished += id => Ui.TryEnqueue(() =>
         {
             RunFinished(id);

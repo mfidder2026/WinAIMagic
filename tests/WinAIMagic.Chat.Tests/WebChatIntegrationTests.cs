@@ -136,6 +136,21 @@ public class WebChatIntegrationTests : ShareTest
         Assert.Equal(200, ChatClient.Rounds(longWork: true, noLimit: true, web: true));   // a colleague keeps the pause
     }
 
+    /// <summary>What it reads of the browser and of a skill does not point to commands either, nor to a folder it cannot read.</summary>
+    [Fact]
+    public void ASkillInTheSharedChatSaysNoCommands()
+    {
+        Assert.DoesNotContain("run_command", BrowserTools.ForColleagues.PromptSection);
+        Assert.Contains("run_command", new BrowserTools().PromptSection);
+        var folder = NewFolder("c64");
+        var skill = new Skill("c64", "C64", "windows", string.Concat(Enumerable.Repeat("# Kop\nregel\n", 400)), folder);
+        var text = Skills.Text(skill, 1_000, commands: false);
+        Assert.Contains("Commands cannot be run in this conversation", text);
+        Assert.Contains("longer than this conversation", text);
+        Assert.DoesNotContain(folder, text);
+        Assert.Contains(folder, Skills.Text(skill, 1_000));
+    }
+
     /// <summary>A command would run as the owner's user and reach the owner's network. So the shared chat has none: not offered, not in
     /// the prompt, and refused without a question when the model calls it anyway, also when the owner goes on in that conversation in
     /// the app. Reading and writing in the folder work on. The owner's own conversations keep their commands.</summary>

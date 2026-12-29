@@ -154,6 +154,8 @@ public class AppToolsTests : ChatTest
             var names = engine.Requests[0]["tools"]!.AsArray().Select(t => t!["function"]!["name"]!.GetValue<string>()).ToList();
             Assert.Contains("app_action", names);
             Assert.Contains("use_skill", names);
+            // the prompt says at the same moment how a skill is made: without that a small model wrote it in its answer
+            Assert.Equal(names.Contains("create_skill"), engine.Requests[0]["messages"]![0]!["content"]!.GetValue<string>().Contains("create_skill"));
             return names.Contains("create_skill");
         }
         Assert.False(await Offered("Hoe laat gaat de zon onder?"));

@@ -31,7 +31,7 @@ internal sealed class MeetingPage
     private readonly StackPanel side = Ui.V(16);
     private readonly SelectorBar tabs = new();
     private readonly TextBox title;
-    private readonly TextBlock facts = Ui.Label("", 13, Theme.Secondary, wrap: true), problem = Ui.Label("", 13, Theme.Solid(Theme.Amber), wrap: true);
+    private readonly TextBlock facts = Ui.Label("", 13, Theme.Secondary, wrap: true), gone = Ui.Label("", 13, Theme.Secondary, wrap: true), problem = Ui.Label("", 13, Theme.Solid(Theme.Amber), wrap: true);
     private readonly Button export, process;
     private readonly ProgressRing exportRing = new() { Width = 16, Height = 16, IsActive = false, Visibility = Visibility.Collapsed };
     private readonly Border sound;
@@ -41,6 +41,7 @@ internal sealed class MeetingPage
     private readonly StartCard start;
     private Tab tab = Tab.Report;
     private int finished;
+    private DateTime? soundGone;
     private string shownSide = "";
     private bool closed;
 
@@ -68,7 +69,7 @@ internal sealed class MeetingPage
         export.Click += (_, _) => ExportMenu().ShowAt(export);
         var more = Ui.IconBtn(Glyph.More, () => { }, L("Meer"));
         more.Click += (_, _) => MoreMenu().ShowAt(more);
-        var top = Ui.V(4, Ui.Row("auto,*,auto,auto,auto,auto", 6, Ui.Btn(L("Alle opnames"), back, "\uE76B"), null, process, exportRing, export, more), title, facts, problem);
+        var top = Ui.V(4, Ui.Row("auto,*,auto,auto,auto,auto", 6, Ui.Btn(L("Alle opnames"), back, "\uE76B"), null, process, exportRing, export, more), title, facts, gone, problem);
 
         sound = Ui.Card(new PlayerBar(player, m).View);
         text = new TranscriptView(doc, player, () => store[Id]?.Gaps ?? [], edit: true);
@@ -96,8 +97,8 @@ internal sealed class MeetingPage
         doc.ReportChanged += Refresh;
         // another page of the app, or another language: the sound stops and lets go of its file
         root.Unloaded += (_, _) => { doc.StopAsking(); KeepTitle(); start.KeepTerms(); player.Close(); };
-        root.Loaded += (_, _) => { if (!closed) player.Open(store.Audio(Id)); };
-        player.Open(store.Audio(id));
+        root.Loaded += (_, _) => { if (!closed) player.Open(store.Audio(Id), store.Others(Id)); };
+        player.Open(store.Audio(id), store.Others(id));
         if (segment is { } s) { Show(Tab.Text); _ = GoTo(s); }
         Refresh();
     }
@@ -147,15 +148,23 @@ internal sealed class MeetingPage
             // the text, the report or the sound file is another one now
             finished = work.Finished;
             if (title.FocusState == FocusState.Unfocused) title.Text = m.Title;
-            player.Open(store.Audio(Id));
+            player.Open(store.Audio(Id), store.Others(Id));
             doc.Load();
             return;
+        }
+        if (m.SoundGone != soundGone)
+        {
+            // the sound was deleted while the page was open
+            soundGone = m.SoundGone;
+            player.Open(store.Audio(Id), store.Others(Id));
         }
         // the large file is about to go: do not hold it
         if (work.Now is { Step: MeetingWork.Step.Saving } now && now.Id == Id && !player.Playing) player.Close();
         bool busy = work.IsBusy(Id), hasText = doc.Transcript != null, hasReport = doc.Report != null;
         var line = new List<string> { m.Date.ToString("f", MeetingText.Culture), MeetingLook.Clock(m.Duration) };
         if (m.Microphone is { Length: > 0 } mic) line.Add(mic);
+        if (m.Online == true && m.SoundGone == null)
+            line.Add(store.Others(Id) != null ? L($"geluid van {m.App ?? L("alle apps")}") : L("alleen je microfoon: van de anderen kwam geen geluid binnen"));
         if (m.Informed == true) line.Add(L("deelnemers geïnformeerd"));
         facts.SetIfChanged(string.Join(" · ", line));
         var why = doc.Problem ?? (hasReport && !busy ? m.Problem : null);
@@ -167,6 +176,8 @@ internal sealed class MeetingPage
         process.Foreground = hasReport && doc.Report!.Transcript != doc.Transcript?.Revision ? Theme.Solid(Theme.Amber) : Theme.Primary;
         export.Show(hasText || hasReport || store.Audio(Id) != null);
         sound.Show(store.Audio(Id) != null);
+        gone.SetIfChanged(m.SoundGone is { } day ? L($"Het geluid is op {MeetingText.LongDay(day)} gewist, na de bewaartijd die je koos.") : "");
+        gone.Show(m.SoundGone != null && store.Audio(Id) == null);
         tabs.Show(hasText);
 
         UIElement next = !hasText || (tab == Tab.Report && (!hasReport || busy)) ? start.View : tab == Tab.Text ? text.View : tab == Tab.Ask ? ask.View : report.View;
@@ -195,15 +206,15 @@ internal sealed class MeetingPage
         if (store[Id] is not { } m) return;
         KeepTitle();
         m = store[Id] ?? m;
-        var from = store.Audio(Id);
+        string? from = store.Audio(Id), others = store.Others(Id);
         var kept = System.IO.Path.GetExtension(from ?? "").TrimStart('.').ToLowerInvariant();
         try
         {
-            if (await MeetingLook.Place(app, m.Title, f == MeetingExport.Format.Sound && kept is not ("" or "wav") ? kept : f.Ending()) is not { } to) return;
+            if (await MeetingLook.Place(app, m.Title, f == MeetingExport.Format.Sound && others == null && kept is not ("" or "wav") ? kept : f.Ending()) is not { } to) return;
             export.IsEnabled = false;
             exportRing.Show(true).IsActive = true;
             var (r, t) = (doc.Report, doc.Transcript);
-            await Task.Run(() => MeetingExport.Write(f, m, r, t, from, to));
+            await Task.Run(() => MeetingExport.Write(f, m, r, t, from, to, others: others));
             doc.Problem = null;
         }
         catch (Exception e) { doc.Problem = L($"Het bestand kon niet worden gemaakt: {e.Message}"); }
@@ -219,7 +230,7 @@ internal sealed class MeetingPage
         {
             var kinds = new MenuFlyoutSubItem { Text = L("Soort gesprek") };
             foreach (var (name, kind) in StartCard.Kinds) kinds.Items.Add(Choice(name, m.Kind == kind, () => store.Update(Id, x => x.Kind = kind)));
-            var people = new MenuFlyoutSubItem { Text = L("Aantal sprekers") };
+            var people = new MenuFlyoutSubItem { Text = m.Online == true ? L("Aantal anderen") : L("Aantal sprekers") };
             foreach (var (name, n) in StartCard.People) people.Items.Add(Choice(name, (m.People ?? 0) == n, () => store.Update(Id, x => x.People = n == 0 ? null : n)));
             var again = new MenuFlyoutItem { Text = L("Opnieuw een transcript maken…"), IsEnabled = !app.MeetingWork.IsBusy(Id) && store.Audio(Id) != null && app.MeetingModelsReady };
             again.Click += async (_, _) =>
@@ -227,7 +238,16 @@ internal sealed class MeetingPage
                 if (await Ui.Ask(app, L("Opnieuw een transcript maken?"), L("De tekst wordt opnieuw gemaakt. Je verbeteringen en de namen van de sprekers gaan verloren."), L("Opnieuw maken"), danger: true) == ContentDialogResult.Primary)
                     app.MeetingWork.Transcribe(Id, again: true);
             };
-            foreach (var i in new MenuFlyoutItemBase[] { kinds, people, again, new MenuFlyoutSeparator() }) menu.Items.Add(i);
+            menu.Items.Add(kinds);
+            menu.Items.Add(people);
+            if (store.Others(Id) != null)
+            {
+                var crowd = new ToggleMenuFlyoutItem { Text = L("Meer mensen aan deze kant"), IsChecked = m.Crowd == true };
+                crowd.Click += (_, _) => store.Update(Id, x => x.Crowd = crowd.IsChecked ? true : null);
+                menu.Items.Add(crowd);
+            }
+            menu.Items.Add(again);
+            menu.Items.Add(new MenuFlyoutSeparator());
         }
         var remove = new MenuFlyoutItem { Text = L("Verwijderen"), Icon = Ui.Icon(Glyph.Trash) };
         remove.Click += (_, _) => delete();
@@ -287,7 +307,7 @@ internal sealed class MeetingPage
         {
             var marks = Ui.V(4);
             foreach (var at in m.Marks) marks.Children.Add(MeetingLook.Time(at, () => Listen(at)));
-            foreach (var g in m.Gaps) marks.Children.Add(Ui.Caption(MeetingTranscript.GapNote(g), Theme.Solid(Theme.Amber)));
+            foreach (var g in m.Gaps) marks.Children.Add(Ui.Caption(g.Words, Theme.Solid(Theme.Amber)));
             side.Children.Add(Ui.Card(marks, L("Gemarkeerd"), Glyph.Star, Theme.Amber));
         }
     }
@@ -488,11 +508,17 @@ internal sealed class StartCard
         {
             var spoken = m.Language ?? AppLanguages.Current.Code();
             Add(L("Taal"), SettingsDialog.Pick(Languages.Select(c => (LanguageName(c), c)), spoken, v => app.Meetings.Update(id, x => x.Language = v)));
-            Add(L("Aantal sprekers"), SettingsDialog.Pick(People, m.People ?? 0, v => app.Meetings.Update(id, x => x.People = v == 0 ? null : v))
+            Add(app.Meetings.Others(id) != null ? L("Aantal anderen") : L("Aantal sprekers"), SettingsDialog.Pick(People, m.People ?? 0, v => app.Meetings.Update(id, x => x.People = v == 0 ? null : v))
                 .Tip(L("Weet je hoeveel mensen er praten, kies het dan: dat houdt ze beter uit elkaar.")));
         }
         Add(L("Soort gesprek"), SettingsDialog.Pick(Kinds.Select(k => (k.Name, (int?)k.Kind ?? -1)), (int?)m.Kind ?? -1, v => app.Meetings.Update(id, x => x.Kind = v < 0 ? null : (MeetingKind)v)));
         card.Children.Add(picks);
+        if (!hasText && app.Meetings.Others(id) != null)
+        {
+            var crowd = new CheckBox { Content = L("Meer mensen aan deze kant"), IsChecked = m.Crowd == true };
+            crowd.Click += (_, _) => app.Meetings.Update(id, x => x.Crowd = crowd.IsChecked == true ? true : null);
+            card.Children.Add(crowd.Tip(L("Uit: wat de microfoon hoorde, ben jij (\"Ik\"). Aan: ook aan jouw kant worden de stemmen uit elkaar gehouden.")));
+        }
         card.Children.Add(terms);
         var go = Ui.Btn(L("Verwerk"), () => { KeepTerms(); app.MeetingWork.Process(id); }, Glyph.Spark, Theme.Accent);
         go.IsEnabled = can;

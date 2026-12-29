@@ -1,13 +1,13 @@
 ---
 title: Recordings
 icon: Mic
-keywords: library record recording conversation meeting microphone sound BitLocker OneDrive import m4a mp3 wav recover pause mark transcript text speakers speech model report summary decisions actions search export word pdf srt question
+keywords: library record recording conversation meeting microphone sound BitLocker OneDrive import m4a mp3 wav recover pause mark transcript text speakers speech model report summary decisions actions search export word pdf srt question retention delete online teams zoom webex browser headphones echo
 ---
 Under **Recordings** you record a conversation and find it back later. Everything stays on this PC.
 
 ## Record a conversation
 1. Tell the others that you are recording. Some companies do not allow it.
-2. Click **New recording**. If that fails, check in Windows under **Settings → Privacy & security → Microphone** whether desktop apps may use the microphone.
+2. Click **New recording** and choose **In the room**. If that fails, check in Windows under **Settings → Privacy & security → Microphone** whether desktop apps may use the microphone.
 3. Check that the bars move when somebody speaks. If they hardly move, put the microphone closer.
 4. Click **Stop** when the conversation is over.
 
@@ -16,6 +16,31 @@ Under **Recordings** you record a conversation and find it back later. Everythin
 - A red dot in the sidebar shows that a recording is running. You may close the window: the recording goes on. The icon near the clock tells that a recording is running; right-click it to stop.
 
 > Do not close the lid during the conversation. The sound then stops until you open it again. The app notes what is missing.
+
+## Record an online conversation
+For a conversation in Teams, Zoom, Webex or a browser. Windows asks no permission for this, so the recording starts at once.
+
+1. Tell the others: Teams and Zoom do not show that you record.
+2. Click **New recording** and choose **Online conversation**.
+3. Check that both rows of bars move: your microphone above, the others below. Do a short trial before an important conversation.
+4. Click **Stop** when the conversation is over.
+
+- You see which app the sound comes from. Click it to choose another app. With **all apps**, music and notifications are recorded too.
+- In the transcript you are **Me**. The others are told apart. You can change every name.
+- When more people sit on your side, switch on **More people on this side** before you make the transcript.
+- Headphones are better. With loudspeakers your microphone hears the others too. The app removes those double words, but when people talk at once a loose word sometimes stays.
+
+> When the sound of the others does not come in, the app says so. Your microphone is recorded meanwhile.
+
+### Asking whether to record
+Switch on **Ask whether to record when an online conversation starts** in the settings at the top right. When Teams, Zoom or a browser uses the microphone, you get a silent notification with **Record**, **Not now** and **Never for this app**. When the conversation seems over, the app asks whether to stop. The app never starts or stops by itself. When you close the window, the app stays next to the clock for this.
+
+## How long the sound stays
+The app always keeps the sound, until you choose otherwise. Click the settings at the top right and choose 90, 30 or 7 days under **Keep the sound**, or until the text is ready. After that the app deletes only the sound, also that of the others in an online conversation. The text and the report stay.
+
+- Deleted sound cannot be brought back, and no new transcript can be made from it.
+- A recording without a text always keeps its sound.
+- If you make backups of this PC, the sound stays in them.
 
 ## Import a file
 Click **Import** or drag a sound file onto the list: m4a, mp3 or wav.

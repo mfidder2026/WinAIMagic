@@ -71,6 +71,16 @@ public sealed class ChatClient(HttpClient? http = null)
     /// <summary>A conversation from the chat page on the network (Instellingen → Delen): a colleague, not the owner.</summary>
     public static bool RunWeb => runWeb.Value;
     private static readonly AsyncLocal<bool> runWeb = new();
+    /// <summary>Building the start of a conversation that does not exist yet (NewStart).</summary>
+    private static bool RunNew => runNew.Value;
+    private static readonly AsyncLocal<bool> runNew = new();
+    /// <summary>Who has the model while the start of a conversation is read and kept (KeepStart).</summary>
+    public static readonly Guid StartOwner = Guid.NewGuid();
+    /// <summary>Off only to measure the difference.</summary>
+    internal static bool KeepsStarts { get; set; } = true;
+    /// <summary>The start a waiting first question asks for: when it is the one being read, it waits for that.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, string> wanted = new();
+
     /// <summary>Tests: what follows in this flow runs as a conversation from the shared chat page.</summary>
     internal static void ActAsGuestForTests() => runWeb.Value = true;
 
@@ -479,6 +489,8 @@ public sealed class ChatClient(HttpClient? http = null)
             StateChanged?.Invoke();
             store.Save();
             Finished?.Invoke(id);
+            // this conversation's start was not kept yet: now, so the next new conversation begins at once
+            if (SlotKeeper.At(baseUrl) is { Missing: { } missing }) KeepStart(missing, baseUrl);
             // "Nu sturen": the model has stopped, what the user typed goes now
             bool now;
             lock (sync) now = sendingNow.Remove(id);
@@ -756,7 +768,7 @@ public sealed class ChatClient(HttpClient? http = null)
                     }
                     else if (isSkill)
                     {
-                        text = Skills.Run(call, limit: SkillLimit);
+                        text = Skills.Run(call, limit: SkillLimit, commands: !RunWeb);
                     }
                     else if (isSteps)
                     {
@@ -882,7 +894,7 @@ public sealed class ChatClient(HttpClient? http = null)
             store.Update(id, conversation =>
             {
                 conversation.Messages.Add(step);
-                conversation.Messages.Add(new ChatMessage { Role = ChatRole.Tool, Text = Skills.Run(call, [skill], limit), ToolCallId = call.Id });
+                conversation.Messages.Add(new ChatMessage { Role = ChatRole.Tool, Text = Skills.Run(call, [skill], limit, commands: !RunWeb), ToolCallId = call.Id });
             });
         }
     }
@@ -1567,8 +1579,7 @@ public sealed class ChatClient(HttpClient? http = null)
     {
         var tools = CurrentTools();
         if (RunWeb) return tools;
-        // making a skill is there from the moment the user speaks of one, and stays for the rest of the conversation
-        if (!(RunConversation is { } own && runStore?.Find(own) is { } talk && AppTools.AsksForSkill(talk.Messages))
+        if (!SpeaksOfSkill
             && tools.FirstOrDefault(t => t!["function"]!["name"]!.GetValue<string>() == AppTools.CreateSkill) is { } create) tools.Remove(create);
         if (Tasks != null && RunStudio is not { IsLead: false }) tools.Add(TaskTool.Definition);
         if (MemorySection != null) tools.Add(Memory.Definition);
@@ -1581,12 +1592,16 @@ public sealed class ChatClient(HttpClient? http = null)
         return tools;
     }
 
+    /// <summary>Making a skill is there from the moment the user speaks of one, and stays for the rest of the conversation.</summary>
+    private bool SpeaksOfSkill => RunConversation is { } own && runStore?.Find(own) is { } talk && AppTools.AsksForSkill(talk.Messages);
+
     /// <summary>The memory as this conversation got it at its start: nothing for one that began while it was off, whatever the setting
     /// is now, so the start of a prompt the engine has read never changes. After a summary it is read anew.</summary>
     private string? MemorySection
     {
         get
         {
+            if (RunNew) return Settings.Shared.Memory ? Memory.PromptSection(Memory.All()) : null;
             if (RunWeb || RunStudio != null || RunConversation is not { } id || runStore?.Find(id) is not { } c || !Memory.BelongsTo(c)) return null;
             if (c.Notes?.ContainsKey("memory") != true)
             {
@@ -1648,7 +1663,7 @@ public sealed class ChatClient(HttpClient? http = null)
             system += "\n\n" + (RunWeb ? ChatTexts.KeepGoingShared : ChatTexts.KeepGoing) + look + noTools;
         }
         // Instellingen → Systeembeheer: nothing is added while they are off
-        if (s.AppTools && !RunWeb) system += "\n\n" + AppTools.PromptSection();
+        if (s.AppTools && !RunWeb) system += "\n\n" + AppTools.PromptSection(s.Skills && SpeaksOfSkill);
         if (s.SystemManagement && !RunWeb) system += "\n\n" + SystemTools.PromptSection();
         // also as this conversation first saw it: a skill the model rewrites must not change the start of the prompt
         if (s.Skills && FrozenNotes("skills", () => Skills.PromptSection(Skills.All) is { Length: > 0 } t ? t : null) is { } section) system += "\n\n" + section;
@@ -1868,6 +1883,67 @@ public sealed class ChatClient(HttpClient? http = null)
         return body;
     }
 
+    // MARK: - the start of a new conversation
+
+    /// <summary>The start of the prompt in this request: the instructions, the tools and the settings of the model's template, with a
+    /// question of one character after them. Every first question with the same start begins with the same tokens.</summary>
+    internal static SlotKeeper.StartOf? PromptStart(JsonObject body)
+    {
+        if ((body["messages"] as JsonArray)?.FirstOrDefault() is not JsonObject system || (string?)system["role"] != "system") return null;
+        var start = new JsonObject { ["messages"] = new JsonArray(system.DeepClone(), new JsonObject { ["role"] = "user", ["content"] = "." }), ["stream"] = false };
+        foreach (var k in new[] { "tools", "chat_template_kwargs" }) if (body[k] is { } v) start[k] = v.DeepClone();
+        var id = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(start.ToJsonString(ChatJson.Options))).AsSpan(0, 8));
+        start["max_tokens"] = 1;
+        return new(id, start.ToJsonString(ChatJson.Options));
+    }
+
+    /// <summary>The start a new conversation would have now: today, the folder chosen last, the settings, skills, memory and connectors
+    /// as they are. Nothing of the run it is called from counts.</summary>
+    internal Task<SlotKeeper.StartOf?> NewStart() => Task.Run(async () =>
+    {
+        (runNew.Value, runConversation.Value, runEngine.Value, runStudio.Value, runWeb.Value) = (true, null, null, null, false);
+        WorkspaceTools.Current = Settings.Shared.Workspace;
+        if (Connectors is { } connectors) await connectors.EnsureRunningAsync([]).ConfigureAwait(false);
+        // a folder without notes gets its WINAIMAGIC.md at the first question, not here: loading a model writes nothing there
+        return PromptStart(StreamBody([], null));
+    });
+
+    /// <summary>The engine has just loaded: reads the start of a new conversation while the user still types, unless it is kept already.
+    /// Not when a question waits: that one reads its own start.</summary>
+    public void PrepareStart(Uri baseUrl)
+    {
+        if (!KeepsStarts || !Settings.Shared.KeepEngineMemory || SlotKeeper.At(baseUrl) == null || Busy) return;
+        _ = Prepare();
+        async Task Prepare()
+        {
+            try { if (await NewStart().ConfigureAwait(false) is { } start && !Busy) KeepStart(start, baseUrl); }
+            catch (Exception e) { AppLog.Error("Gesprek", $"begin van een gesprek: {e.Message}"); }
+        }
+    }
+
+    /// <summary>Reads and keeps a start, when nobody has or wants the model. Whoever wants it meanwhile gets it at once, except a first
+    /// question with this same start: it would read the same.</summary>
+    private void KeepStart(SlotKeeper.StartOf start, Uri baseUrl)
+    {
+        var gate = Gate(baseUrl);
+        if (!KeepsStarts || SlotKeeper.At(baseUrl) is not { } keeper || keeper.HasStart(start) || gate.Capacity != 1 || gate.Holder != null || gate.Waiting.Count > 0) return;
+        _ = Task.Run(async () =>
+        {
+            if (!await gate.AcquireAsync(StartOwner, CancellationToken.None).ConfigureAwait(false)) return;
+            void GiveWay()
+            {
+                if (gate.Waiting.Any(w => !wanted.TryGetValue(w, out var asked) || asked != start.Id)) keeper.StopReading();
+            }
+            gate.Changed += GiveWay;
+            try { await keeper.KeepAsync(start, () => { GiveWay(); }).ConfigureAwait(false); }
+            finally
+            {
+                gate.Changed -= GiveWay;
+                gate.Release(StartOwner);
+            }
+        });
+    }
+
     private static HttpRequestMessage Post(JsonObject body, Uri baseUrl)
     {
         var req = new HttpRequestMessage(HttpMethod.Post, baseUrl.ToString().TrimEnd('/') + "/v1/chat/completions")
@@ -1881,9 +1957,10 @@ public sealed class ChatClient(HttpClient? http = null)
 
     /// <summary>The model is this run's now: the conversation that had the engine goes to the SSD, and this conversation's state
     /// comes back from it (SlotKeeper). A run without a conversation (a task step, the heartbeat) only saves the other one.</summary>
-    private static Task EnterEngine(Uri baseUrl) =>
+    /// <param name="start">Of a first question: its prompt's start may be kept.</param>
+    private static Task EnterEngine(Uri baseUrl, SlotKeeper.StartOf? start = null) =>
         SlotKeeper.At(baseUrl) is not { } keeper ? Task.CompletedTask
-        : RunConversation is { } id ? keeper.EnterAsync(id) : keeper.YieldAsync();
+        : RunConversation is { } id ? keeper.EnterAsync(id, start) : keeper.YieldAsync();
 
     /// <summary>An answer without streaming: its text, how many tools it called, why it ended and how many tokens the engine read anew.</summary>
     private sealed record Reply(string? Content, int Calls, string? Finish, int? Read);
@@ -1938,8 +2015,12 @@ public sealed class ChatClient(HttpClient? http = null)
         var body = StreamBody(history, summary, thinkingBudget, keepThinking);
         var gate = Gate(baseUrl);
         var owner = RunConversation ?? Guid.NewGuid();
-        if (!await gate.AcquireAsync(owner, ct).ConfigureAwait(false)) throw new OperationCanceledException(ct);
-        await EnterEngine(baseUrl).ConfigureAwait(false);
+        // the first question of a conversation: its start may be kept
+        var start = KeepsStarts && summary == null && RunStudio == null && !history.Exists(m => m.Role == ChatRole.Assistant) ? PromptStart(body) : null;
+        if (start != null) wanted[owner] = start.Id;
+        try { if (!await gate.AcquireAsync(owner, ct).ConfigureAwait(false)) throw new OperationCanceledException(ct); }
+        finally { wanted.TryRemove(owner, out _); }
+        await EnterEngine(baseUrl, start).ConfigureAwait(false);
         StateChanged?.Invoke();
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
         idle.CancelAfter(RequestTimeout);

@@ -386,7 +386,8 @@ public sealed partial class MeetingReport
     /// <summary>A speaker has a name now: "Spreker 2" in the texts becomes that name.</summary>
     public void Rename(string old, string name)
     {
-        if (old == name || MeetingTranscript.Pattern(old) is not { } p) return;
+        // "Ik" (nobody typed a name yet) is also just a word: only what names somebody changes, not the sentences
+        if (old == name || old == L("Ik") || MeetingTranscript.Pattern(old) is not { } p) return;
         string Fix(string s) => p.Replace(s, _ => name);
         Title = Fix(Title);
         Outcome = Fix(Outcome);

@@ -25,6 +25,8 @@ public sealed class EngineHost : IDisposable
 
     /// <summary>The state, the plan or the engine changed.</summary>
     public event Action? Changed;
+    /// <summary>The chosen model answers from now on (not for a measurement).</summary>
+    public event Action? Loaded;
 
     /// <summary>For the tests: the app as another PC sees it.</summary>
     public SystemInfo? SimulatedSystem
@@ -283,6 +285,8 @@ public sealed class EngineHost : IDisposable
         {
             Metrics.Fast = state.IsActive;
             Changed?.Invoke();
+            // not during a measurement: it wants the engine for itself
+            if (state.IsRunning && Bench.Running == null) Loaded?.Invoke();
         };
         engine.Changed += () => Changed?.Invoke();
         Engine = engine;

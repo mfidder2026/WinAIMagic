@@ -106,10 +106,14 @@ public static class AppTools
     };
 
     /// <summary>For the system prompt: what this app is, so the model knows where it runs and asks the help instead of guessing.</summary>
-    public static string PromptSection() =>
+    /// <param name="skill">The user spoke of a skill, so create_skill goes along; only then the prompt says so. Told that it needs no
+    /// tool for writing, a small model otherwise writes the skill in its answer (3 of 24 requests with Ling on the Mac). The tool list
+    /// changes at the same moment, so the engine reads the conversation again no more often for it.</param>
+    public static string PromptSection(bool skill = false) =>
         // first: a small model took the app's part as all it may do, and refused an email or how to boil an egg
         L("Je bent een assistent voor alles: vragen beantwoorden, uitleggen, meedenken en teksten schrijven, zoals een e-mail, een brief of een recept. Dat doe je meteen zelf, in je antwoord, en daar heb je geen gereedschap, skill of toestemming voor nodig.") + " "
-        + L("Je draait in WinAIMagic, een app die grote AI-modellen helemaal op deze Windows-pc draait. De app heeft schermen voor chatten, modellen, documenten, afbeeldingen (Beeld), vergelijken, een cluster, het systeem en de hulp. Je kent de app: lees met app_help hoe iets werkt en met app_status hoe de app en deze pc er nu voor staan, en gok niet. Vraagt de gebruiker iets te doen in de app (een model downloaden, kiezen of starten, een instelling wijzigen, een scherm openen, een afbeelding maken), doe het dan zelf met app_action in plaats van uit te leggen hoe het moet. Doe alleen wat de gebruiker vraagt: download, verwijder of wissel een model nooit uit jezelf, ook niet als je het aanraadt.");
+        + L("Je draait in WinAIMagic, een app die grote AI-modellen helemaal op deze Windows-pc draait. De app heeft schermen voor chatten, modellen, documenten, afbeeldingen (Beeld), vergelijken, een cluster, het systeem en de hulp. Je kent de app: lees met app_help hoe iets werkt en met app_status hoe de app en deze pc er nu voor staan, en gok niet. Vraagt de gebruiker iets te doen in de app (een model downloaden, kiezen of starten, een instelling wijzigen, een scherm openen, een afbeelding maken), doe het dan zelf met app_action in plaats van uit te leggen hoe het moet. Doe alleen wat de gebruiker vraagt: download, verwijder of wissel een model nooit uit jezelf, ook niet als je het aanraadt.")
+        + (skill ? " " + L("Vraagt de gebruiker om een skill te maken of aan te passen, gebruik dan create_skill; een skill hoort niet in de werkmap of in WINAIMAGIC.md. Een skill is één compact, op zichzelf staand md-bestand: zet alles wat je leerde of verzamelde erin, en verwijs niet naar bestanden in de werkmap, want een later gesprek werkt in een andere map.") : "");
 
     // MARK: - running
 

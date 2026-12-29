@@ -1,6 +1,6 @@
-# Parity with MacAIMagic 1.14.60 (WinAIMagic 1.14.61)
+# Parity with MacAIMagic 1.14.66 (WinAIMagic 1.14.66)
 
-How this version relates to MacAIMagic at commit `5bfc546`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
+How this version relates to MacAIMagic at commit `63d9a0b`, the last Mac commit taken over. [CLAUDE.md](../CLAUDE.md) says how to take over newer ones. Test cases are listed one by one in [PARITY-tests.md](PARITY-tests.md).
 
 ## Questions for the Mac
 
@@ -67,6 +67,8 @@ The questions as they were asked:
 
 ## Changed here, for the Mac to take over
 
+Nothing open. The Mac took the one below over in `3970dc9`.
+
 **A skill only when the user asks** (WinAIMagic 1.14.61). Ling-3.0-tiny made a skill of plain questions ("write a short email to my neighbours"), and after a no the email did not always come.
 
 - `create_skill` goes along only from the moment the user's own words in the conversation have "skill" in them (`AppTools.AsksForSkill`), and a call without that gets no card. The system prompt no longer brings it up; the tool's description says it all.
@@ -77,6 +79,25 @@ The questions as they were asked:
 Released as WinAIMagic 1.14.61 (2026-12-28), with the same NVIDIA pack again (sha256 `cac64cc2…`). The release 1.14.60 is gone from GitHub, its tag stays.
 
 ## Taken over since the first port
+
+### Up to `63d9a0b` (Mac 1.14.61 to 1.14.66): online conversations, how long sound stays, the first question at once
+
+**Recording online conversations**, adapted: `Studio/Meetings/CallApps`, `MeetingClock`, `MeetingEcho`, `MeetingRecorder`, `App/AppSounds`, `AppMeetings`, `Notifier`, `Views/MeetingsPage`.
+
+- The sound of the others comes from Windows' process loopback (the chosen app with everything it started, or all apps but WinAIMagic) instead of a Core Audio tap. Windows asks no permission for it, so the Mac's texts about System Settings are gone, and its test `TheRecordingGoesOnWhileMacOSAsks` is `TheRecordingGoesOnWhileTheOthersStart` here.
+- Which app is in a call: the sound sessions of Windows that are active on a microphone, with the program's name and its parents. No FaceTime; Edge, Chrome, Firefox and others count as browsers.
+- Both tracks are placed on a clock that stands still while the PC sleeps. The app's sound carries Windows' time stamps; the microphone (recorded through the older Windows sound functions, as before) has none, so its place is smoothed from when pieces arrive.
+- Run on this PC: the capture itself, on a tone at 0.2% of full level that a test program played: every piece came with a stamp, within 2.2 ms of its end, and stamps and samples agreed. **Not run:** a real call in Teams, Zoom or a browser, a real microphone together with it, a long call, loudspeakers with real echo.
+
+**How long the sound of recordings stays**, taken over (`MeetingStore.DropOldSound`, tests `MeetingSoundKeptTests`). No Time Machine in the texts.
+
+**The first question at once**, adapted (`SlotKeeper`, `ChatClient.PrepareStart`, tests `KeptStartTests`): the fixed start of a conversation is read as soon as the model is loaded, and kept on the SSD. Only on the second engine: the main engine has no slot files. Measured with Ling-3.0-tiny Q4 on this PC's processor (a start of 3,752 tokens): the first word of the first question after loading came after 31.9 s without it; with it the start took 31.3 s in the background and the first word then 0.6 s, and 0.7 s after a restart of the engine. A question asked in an old conversation while the start is being read waited 12.0 s; the chat says why.
+
+**The prompt names `create_skill` once the user has spoken of a skill** (`3970dc9`), taken over. Here with Ling, 12 requests: a skill tool was called in all 12, `create_skill` first in 6 and `use_skill` first in the other 6 (only the first tool was noted, not whether each skill was saved).
+
+**The shared chat's skills say that commands do not run there** (`8a3680a`), taken over.
+
+Not taken over: the banner over the sidebar (`4dca5ea`; it does not overlap here), Splash and MacSeek (Mac only), the pictures and READMEs. The rest of `74f86c4` came from WinAIMagic up to 1.14.61.
 
 ### Up to `5bfc546` (Mac 1.14.55 to 1.14.60): Opnames, chat repairs, one style for every page
 

@@ -438,7 +438,7 @@ public sealed partial class ShellWindow : Window
         documentHook.Tick += async (_, _) =>
         {
             if (Arg("export") is { } path && pages.GetValueOrDefault(PaneKind.Compare) is ComparePage compare) compare.Export(path);
-            if (args.Contains("--record") && app.TestUrl != null) { app.Recorder.Start(); app.Recorder.Mark(); }
+            if (args.Contains("--record") && app.TestUrl != null) { app.Recorder.Start(args.Contains("--online")); app.Recorder.Mark(); }
             if (Arg("meeting")?.Split(';') is { } which && pages.GetValueOrDefault(PaneKind.Meetings) is MeetingsPage recordings && app.Meetings.Meetings.FirstOrDefault() is { } newest)
             {
                 var opened = recordings.Open(newest.Id);
@@ -464,6 +464,8 @@ public sealed partial class ShellWindow : Window
         };
         if (args.Contains("--fake-engine")) app.Host.Metrics.Fast = true;
         if (args.Contains("--pair")) app.Share.StartPairing();
+        // the app that calls, in a check of the screen: nothing real is listened to
+        if (Arg("call") is { } calls && app.TestUrl != null) AppSounds.StandIn = () => [.. Studio.Meetings.CallApp.All.Where(a => a.Name == calls).Take(1)];
         RunDocumentHooks();
         RunShotHook();
         if (Arg("lag-log") is { } lagFile)

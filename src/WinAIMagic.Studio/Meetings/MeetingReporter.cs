@@ -120,6 +120,8 @@ public sealed class MeetingReporter(MeetingWriter writer, Action<int, int>? prog
     {
         var o = $"Recorded on {m.Date.ToString("dddd d MMMM yyyy 'at' HH:mm", CultureInfo.InvariantCulture)}, {(int)(m.Duration / 60)} minutes.\n"
             + "Speakers: " + string.Join(", ", t.Speakers.Select(s => Clean(t.Name(s.Id)))) + ".\n";
+        if (t.Speakers.Exists(s => s.Id == MeetingTranscript.Me))
+            o += $"\"{Clean(t.Name(MeetingTranscript.Me))}\" is the user, who made this recording of an online conversation; the others were on the other side.\n";
         if (!string.IsNullOrWhiteSpace(m.Terms)) o += $"Names and terms that may occur: {Clean(m.Terms.Trim())}.\n";
         if (m.Marks.Count > 0)
             o += "The user marked these moments as important: " + string.Join(" ", m.Marks.Select(x => t.SegmentAt(x)).OfType<MeetingTranscript.Segment>().Select(s => $"[{s.Id}]")) + ".\n";

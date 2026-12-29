@@ -84,5 +84,5 @@ public static class Glyph
         Send = "\uE724", Team = "\uE716", Megaphone = "\uE789", Design = "\uEB3C", Palette = "\uE790", Person = "\uE77B", Learn = "\uE7BE",
         Robot = "\uE99A", Mic = "\uE720", Speaker = "\uE767", SpeakerOff = "\uE74F", Mail = "\uE715", Pointer = "\uE7C9", Log = "\uE9D9",
         Share = "\uE72D", Phone = "\uE8EA", People = "\uE716", Spark = "\uE734", Box = "\uE7B8", Zip = "\uF012",
-        Sound = "\uE8D6", Pdf = "\uEA90", Open = "\uE8A7", Battery = "\uE851";
+        Sound = "\uE8D6", Pdf = "\uEA90", Open = "\uE8A7", Battery = "\uE851", Video = "\uE714", HangUp = "\uE778", Headphones = "\uE7F6";
 }

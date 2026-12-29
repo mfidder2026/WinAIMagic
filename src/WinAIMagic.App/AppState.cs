@@ -71,6 +71,8 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
             });
         };
         Host.Changed += () => { ShareEngine(); Notify(); };
+        // the start of a new conversation is read while the user still types
+        Host.Loaded += () => Chat.PrepareStart(BaseUrl);
         Host.Check.Changed += Notify;
         Host.Bench.Changed += Notify;
         Store.Changed += _ => Notify();

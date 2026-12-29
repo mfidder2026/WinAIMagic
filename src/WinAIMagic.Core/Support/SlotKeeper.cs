@@ -16,7 +16,10 @@ namespace WinAIMagic.Core.Support;
 ///
 /// So: when another conversation gets the engine, the one that had it is saved; a conversation that comes back is restored
 /// first. After an answer, and before the engine stops, the conversation in it is saved. The engine compares the restored
-/// tokens with the new prompt itself, so a conversation that changed meanwhile only reuses what is still the same.</summary>
+/// tokens with the new prompt itself, so a conversation that changed meanwhile only reuses what is still the same.
+///
+/// The start every new conversation shares (the instructions and the tools) is read once, right after loading, and kept too
+/// (<see cref="StartOf"/>): a first question gets it back, so the engine reads only that question.</summary>
 public sealed class SlotKeeper
 {
     private readonly object sync = new();
@@ -29,6 +32,20 @@ public sealed class SlotKeeper
     /// <summary>The engine has been told to stop: nothing more is saved (an answer that ends because of the stop would try).</summary>
     private bool going;
     private readonly List<string> log = [];
+
+    /// <summary>The start of a new conversation's prompt as a request that reads only that, with the name its state is kept under. The
+    /// same start gives the same bytes, so the same name.</summary>
+    public sealed record StartOf(string Id, string Body);
+    private StartOf? missing;
+    /// <summary>A start that was asked for and not there yet: read and kept once the engine has nothing else to do.</summary>
+    public StartOf? Missing { get { lock (sync) return missing; } }
+    /// <summary>Starts kept: each folder, day and set of tools has its own. The newest stay, and none unused for a week (it holds the
+    /// notes and the memory as they were).</summary>
+    public const int KeptStarts = 6;
+    public static readonly TimeSpan StartAge = TimeSpan.FromDays(7);
+    private const string StartMark = "--start-";
+    /// <summary>The reading of a start that is under way: whoever needs the engine for something else ends it.</summary>
+    private CancellationTokenSource? reading;
 
     private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
 
@@ -62,6 +79,7 @@ public sealed class SlotKeeper
             key = stateKey;
             current = null;
             unsaved = false;
+            missing = null;
             going = false;
         }
         try { Directory.CreateDirectory(Folder); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -76,12 +94,26 @@ public sealed class SlotKeeper
             key = null;
             current = null;
             unsaved = false;
+            missing = null;
             going = false;
         }
+        StopReading();
     }
 
     /// <summary>The engine is about to be stopped: from now on nothing is saved.</summary>
-    public void WillStop() { lock (sync) going = true; }
+    public void WillStop()
+    {
+        lock (sync) going = true;
+        StopReading();
+    }
+
+    /// <summary>Somebody wants the engine for something else than the start being read: that one is read another time.</summary>
+    public void StopReading()
+    {
+        CancellationTokenSource? r;
+        lock (sync) r = reading;
+        try { r?.Cancel(); } catch (ObjectDisposedException) { }
+    }
 
     /// <summary>Is the engine writing an answer right now? It holds a save back until the slot is free, so a save then waits
     /// for the whole answer, and a stop with it. Null when the engine does not answer.</summary>
@@ -110,14 +142,23 @@ public sealed class SlotKeeper
         $"{modelId}-c{context.ToString(CultureInfo.InvariantCulture)}-v{(vision ? 1 : 0)}-s{(speculative ? 1 : 0)}";
 
     /// <summary>The engine takes a plain file name: no slashes, no spaces.</summary>
-    public static string FileName(string stateKey, Guid conversation)
+    public static string FileName(string stateKey, Guid conversation) => Safe(stateKey) + "--" + conversation.ToString("D").ToUpperInvariant() + ".bin";
+
+    public static string StartName(string stateKey, string start) => Safe(stateKey) + StartMark + start + ".bin";
+
+    private static string Safe(string stateKey) => new([.. stateKey.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.' ? c : '_')]);
+
+    private bool Exists(string name) => File.Exists(Path.Combine(Folder, name));
+
+    private void Remove(string name)
     {
-        var safe = new string(stateKey.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.' ? c : '_').ToArray());
-        return safe + "--" + conversation.ToString("D").ToUpperInvariant() + ".bin";
+        try { File.Delete(Path.Combine(Folder, name)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary><paramref name="owner"/> gets the engine for an answer: the conversation that had it is saved, and the owner's state comes back.</summary>
-    public async Task EnterAsync(Guid owner)
+    /// <param name="start">For the first question of a conversation, which has no state yet: the kept start of its prompt comes back
+    /// instead, so the engine reads only the question. A start that is not kept yet is remembered (<see cref="Missing"/>).</param>
+    public async Task EnterAsync(Guid owner, StartOf? start = null)
     {
         if (!Settings.Shared.KeepEngineMemory) return;
         await busy.WaitAsync().ConfigureAwait(false);
@@ -137,19 +178,113 @@ public sealed class SlotKeeper
                 unsaved = true;
             }
             var name = FileName(k, owner);
-            if (!File.Exists(Path.Combine(Folder, name))) return;
-            if (await Call("restore", name, owner).ConfigureAwait(false))
+            if (Exists(name))
             {
-                lock (sync) log.Add("restore " + owner.ToString("D").ToUpperInvariant());
-                Touch(name);
+                if ((await Call("restore", name, owner).ConfigureAwait(false)).Ok)
+                {
+                    lock (sync) log.Add("restore " + owner.ToString("D").ToUpperInvariant());
+                    Touch(name);
+                }
+                return;
+            }
+            if (start == null) return;
+            var kept = StartName(k, start.Id);
+            if (Exists(kept))
+            {
+                if ((await Call("restore", kept, null).ConfigureAwait(false)).Ok)
+                {
+                    lock (sync) log.Add("restore start");
+                    Touch(kept);
+                    return;
+                }
+                // a file the engine cannot use (cut off, another build): made again
+                Remove(kept);
+            }
+            lock (sync) missing = start;
+        }
+        finally { busy.Release(); }
+    }
+
+    /// <summary>Is this start kept already?</summary>
+    public bool HasStart(StartOf start) => Key is { } k && Exists(StartName(k, start.Id));
+
+    /// <summary>Reads the start of a prompt and keeps it for the conversations to come. The caller holds the model's gate. After an
+    /// answer the engine still has that start, so little is read again; right after loading it is read whole, before the first
+    /// question. Ended by <see cref="StopReading"/> it stays <see cref="Missing"/>. Not locked while it reads: a quit must not wait.</summary>
+    /// <param name="begun">Called when the reading can be stopped: who came before that is not missed.</param>
+    public async Task KeepAsync(StartOf start, Action? begun = null)
+    {
+        if (!Settings.Shared.KeepEngineMemory) return;
+        string k;
+        Uri url;
+        using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(30));
+        await busy.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            lock (sync)
+            {
+                if (key == null || baseUrl == null || going) return;
+                (k, url) = (key, baseUrl);
+                if (missing?.Id == start.Id) missing = null;
+            }
+            if (Exists(StartName(k, start.Id))) return;
+            await SaveCurrentLocked().ConfigureAwait(false);
+            lock (sync)
+            {
+                // its state could not be written: it stays in the engine
+                if (going || (current != null && unsaved)) return;
+                current = null;
+                reading = stop;
             }
         }
         finally { busy.Release(); }
+        int? tokens;
+        begun?.Invoke();
+        try { tokens = await Read(start, url, stop.Token).ConfigureAwait(false); }
+        finally { lock (sync) if (reading == stop) reading = null; }
+        await busy.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            lock (sync)
+            {
+                if (going || key != k || baseUrl != url) return;
+                if (tokens == null) { missing ??= start; return; }
+                if (current != null) return;
+            }
+            var name = StartName(k, start.Id);
+            var (ok, saved) = await Call("save", name, null).ConfigureAwait(false);
+            if (!ok) return;
+            // Documents or another program may have got the engine in between: then this is not the start
+            if (tokens > 0 && saved is { } n && (n < tokens - 1 || n > tokens + 2)) { Remove(name); return; }
+            lock (sync) log.Add("save start");
+            Prune();
+        }
+        finally { busy.Release(); }
+    }
+
+    /// <summary>Has the engine read a start: its tokens (0 when the engine does not say), or null when that failed.</summary>
+    private static async Task<int?> Read(StartOf start, Uri url, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, url.ToString().TrimEnd('/') + "/v1/chat/completions")
+        {
+            Content = new StringContent(start.Body, Encoding.UTF8, "application/json"),
+        };
+        var apiKey = Settings.Shared.ApiKey;
+        if (apiKey.Length > 0) req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + apiKey);
+        try
+        {
+            using var resp = await Http.SendAsync(req, ct).ConfigureAwait(false);
+            if ((int)resp.StatusCode != 200) return null;
+            var json = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+            return json?["usage"]?["prompt_tokens"] is JsonValue v && v.TryGetValue<int>(out var n) ? n : 0;
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or JsonException or InvalidOperationException) { return null; }
     }
 
     /// <summary>Something else uses the engine (Documents, a run without a conversation): the conversation in it is saved first.</summary>
     public async Task YieldAsync()
     {
+        StopReading();
         await busy.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -190,7 +325,7 @@ public sealed class SlotKeeper
             unsaved = false;
         }
         var name = FileName(k, owner);
-        if (await Call("save", name, owner).ConfigureAwait(false))
+        if ((await Call("save", name, owner).ConfigureAwait(false)).Ok)
         {
             lock (sync) log.Add("save " + owner.ToString("D").ToUpperInvariant());
             Prune();
@@ -214,10 +349,11 @@ public sealed class SlotKeeper
         return req;
     }
 
-    private async Task<bool> Call(string action, string name, Guid owner, TimeSpan? limit = null, string? label = null)
+    /// <summary>Saved: how many tokens the engine says it wrote.</summary>
+    private async Task<(bool Ok, int? Saved)> Call(string action, string name, Guid? owner, TimeSpan? limit = null, string? label = null)
     {
         using var req = Request(action, name);
-        if (req == null) return false;
+        if (req == null) return (false, null);
         var watch = Stopwatch.StartNew();
         // a state of several GB: a few seconds on the SSD
         using var cts = new CancellationTokenSource(limit ?? TimeSpan.FromSeconds(60));
@@ -227,23 +363,31 @@ public sealed class SlotKeeper
             var body = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
             bool ok = (int)resp.StatusCode == 200;
             Note?.Invoke(Describe(label ?? action, owner, ok, body, watch.Elapsed.TotalSeconds));
-            return ok;
+            return (ok, ok ? SavedTokens(body) : null);
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException)
         {
-            Note?.Invoke($"WinAIMagic: gesprek {Short(owner)} {label ?? action} mislukt: {(e is OperationCanceledException ? "duurde te lang" : e.Message)}");
-            return false;
+            Note?.Invoke($"WinAIMagic: {Named(owner)} {label ?? action} mislukt: {(e is OperationCanceledException ? "duurde te lang" : e.Message)}");
+            return (false, null);
         }
     }
+
+    private static int? SavedTokens(string body)
+    {
+        try { return JsonNode.Parse(body)?["n_saved"] is JsonValue v && v.TryGetValue<int>(out var n) ? n : null; }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { return null; }
+    }
+
+    private static string Named(Guid? owner) => owner is { } id ? "gesprek " + Short(id) : "begin van een gesprek";
 
     private static string Short(Guid id) => id.ToString("N")[..8].ToUpperInvariant();
 
     /// <summary>"WinAIMagic: gesprek 1A2B3C4D save: 19917 tokens, 81 MB in 0.03 s", or the engine's error.</summary>
-    public static string Describe(string action, Guid owner, bool ok, string body, double seconds)
+    public static string Describe(string action, Guid? owner, bool ok, string body, double seconds)
     {
         JsonNode? json = null;
         try { json = JsonNode.Parse(body); } catch (JsonException) { }
-        var head = $"WinAIMagic: gesprek {Short(owner)} {action}";
+        var head = $"WinAIMagic: {Named(owner)} {action}";
         if (!ok)
         {
             var err = json?["error"]?["message"]?.ToString() ?? json?["error"]?.ToString() ?? body[..Math.Min(body.Length, 200)];
@@ -276,7 +420,7 @@ public sealed class SlotKeeper
                 Note?.Invoke($"WinAIMagic: gesprek {Short(owner)} niet bewaard bij afsluiten: de engine was nog bezig");
                 return;
             }
-            var saved = Task.Run(() => Call("save", FileName(k, owner), owner, limit, "save (afsluiten)")).GetAwaiter().GetResult();
+            var saved = Task.Run(() => Call("save", FileName(k, owner), owner, limit, "save (afsluiten)")).GetAwaiter().GetResult().Ok;
             if (!saved) return;
             lock (sync)
             {
@@ -318,10 +462,13 @@ public sealed class SlotKeeper
 
     public long Used => Files.Sum(f => f.Length);
 
-    /// <summary>Deletes the oldest states until they fit in the limit (the newest always stays).</summary>
+    /// <summary>Deletes the starts of too long ago, and the oldest states until they fit in the limit (the newest always stays).</summary>
     public void Prune(long? limit = null)
     {
         long cap = limit ?? Limit;
+        var starts = Files.Where(f => f.Name.Contains(StartMark, StringComparison.Ordinal)).OrderByDescending(f => f.LastWriteTimeUtc).ToList();
+        for (int i = 0; i < starts.Count; i++)
+            if (i >= KeptStarts || DateTime.UtcNow - starts[i].LastWriteTimeUtc > StartAge) Remove(starts[i].Name);
         var all = Files.OrderByDescending(f => f.LastWriteTimeUtc).ToList();
         long total = all.Sum(f => f.Length);
         while (total > cap && all.Count > 1)

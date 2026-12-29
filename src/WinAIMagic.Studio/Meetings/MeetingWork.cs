@@ -20,7 +20,8 @@ public sealed class MeetingWork(MeetingStore store, IMeetingEars ears)
     public enum Step { Words, Speakers, Saving, Model, Notes, Report }
     /// <param name="Part">0…1 within the step; null while a model loads.</param>
     public sealed record State(Guid Id, Step Step, double? Part = null);
-    internal sealed record Heard(string Language, IReadOnlyList<HeardWord> Words);
+    /// <param name="Others">What the others said, in an online conversation.</param>
+    internal sealed record Heard(string Language, IReadOnlyList<HeardWord> Words, IReadOnlyList<HeardWord>? Others = null);
 
     private readonly object gate = new();
     private readonly List<Guid> queue = [];
@@ -155,6 +156,7 @@ public sealed class MeetingWork(MeetingStore store, IMeetingEars ears)
                 finished++;
             }
             mine.Dispose();
+            store.DropOldSound(Settings.Shared.MeetingsKeepSound, IsBusy);
             Changed?.Invoke();
         }
     }
@@ -204,28 +206,56 @@ public sealed class MeetingWork(MeetingStore store, IMeetingEars ears)
         if (store[id] is not { } m || store.Audio(id) is not { } sound) return;
         var language = m.Language ?? AppLanguages.Current.Code();
         // the models hear one channel at 16 kHz; that copy goes when they are done
-        var plain = store.FileOf(id, "hear.part.wav");
+        string plain = store.FileOf(id, "hear.part.wav"), others = store.FileOf(id, "hear.others.part.wav");
+        var second = store.Others(id);
+        var tell = Tell(id, Step.Words);
         try
         {
             await MeetingAudio.ToPlain(sound, plain, ct).ConfigureAwait(false);
+            if (second != null) await MeetingAudio.ToPlain(second, others, ct).ConfigureAwait(false);
             var heard = store.Read<Heard>(id, MeetingStore.WordsName);
             if (heard?.Language != language)
             {
-                heard = new Heard(language, await ears.Words(plain, language, Tell(id, Step.Words), ct).ConfigureAwait(false));
+                heard = new Heard(language, await ears.Words(plain, language, part => tell(second == null ? part : part / 2), ct).ConfigureAwait(false));
                 ct.ThrowIfCancellationRequested();
                 store.Write(heard, id, MeetingStore.WordsName);
             }
-            if (heard.Words.Count == 0) throw new MeetingException(L("Er is geen spraak gevonden in deze opname."));
+            if (second != null && heard.Others == null)
+            {
+                heard = heard with { Others = await ears.Words(others, language, part => tell(0.5 + part / 2), ct).ConfigureAwait(false) };
+                ct.ThrowIfCancellationRequested();
+                store.Write(heard, id, MeetingStore.WordsName);
+            }
+            IReadOnlyList<HeardWord> theirs = second == null ? [] : heard.Others ?? [];
+            if (heard.Words.Count + theirs.Count == 0) throw new MeetingException(L("Er is geen spraak gevonden in deze opname."));
             Set(new State(id, Step.Speakers));
-            var turns = m.People == 1 ? [] : await ears.Turns(plain, m.People, Tell(id, Step.Speakers), ct).ConfigureAwait(false);
+            MeetingTranscript text;
+            var levels = MeetingAudio.Levels(plain);
+            if (second == null)
+            {
+                var turns = m.People == 1 ? [] : await ears.Turns(plain, m.People, Tell(id, Step.Speakers), ct).ConfigureAwait(false);
+                text = new MeetingTranscript(heard.Words, turns, language, alone: m.People == 1);
+            }
+            else
+            {
+                var turns = m.People == 1 || theirs.Count == 0 ? [] : await ears.Turns(others, m.People, Tell(id, Step.Speakers), ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                var mine = MeetingEcho.Own(heard.Words, theirs);
+                var near = m.Crowd == true && mine.Count > 0 ? await ears.Turns(plain, null, Tell(id, Step.Speakers), ct).ConfigureAwait(false) : null;
+                text = new MeetingTranscript(mine, near, theirs, turns, language, alone: m.People == 1);
+                // on one track only when the other says nothing there either: what the others play is no speech missed, and loudspeakers
+                // make the microphone hear it
+                levels = [.. MeetingAudio.Both(levels, MeetingAudio.Levels(others))];
+            }
             ct.ThrowIfCancellationRequested();
-            var missed = MeetingAudio.Unheard(MeetingAudio.Levels(plain), heard.Words);
-            store.Write(new MeetingTranscript(heard.Words, turns, language, alone: m.People == 1) { Unheard = missed.Count == 0 ? null : missed }, id, MeetingStore.TranscriptName);
+            var missed = MeetingAudio.Unheard(levels, [.. heard.Words.Concat(theirs).OrderBy(w => w.Start)]);
+            text.Unheard = missed.Count == 0 ? null : missed;
+            store.Write(text, id, MeetingStore.TranscriptName);
             store.Update(id, x => { x.Stage = store.Report(id) == null ? MeetingStage.Transcribed : MeetingStage.Reported; x.Problem = null; });
         }
         finally
         {
-            try { File.Delete(plain); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            foreach (var f in new[] { plain, others }) try { File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         Set(new State(id, Step.Saving));
         await store.KeepSmall(id, ct).ConfigureAwait(false);

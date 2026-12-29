@@ -285,7 +285,7 @@ public static class MeetingExport
         catch (Exception) { return false; }
     }
 
-    public static async Task Write(Format format, Meeting m, MeetingReport? r, MeetingTranscript? t, string? sound, string to, CancellationToken ct = default)
+    public static async Task Write(Format format, Meeting m, MeetingReport? r, MeetingTranscript? t, string? sound, string to, CancellationToken ct = default, string? others = null)
     {
         // beside it first: what stood there goes only when the new one is whole
         var part = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(to))!, "." + Guid.NewGuid().ToString("N") + "." + format.Ending());
@@ -303,7 +303,7 @@ public static class MeetingExport
                     break;
                 case Format.Subtitles when t != null: File.WriteAllText(part, Srt(t)); break;
                 case Format.Sound when sound != null:
-                    if (sound.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) await MeetingAudio.Compress(sound, part, ct).ConfigureAwait(false);
+                    if (others != null || sound.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) await MeetingAudio.Compress(sound, part, ct, others).ConfigureAwait(false);
                     else File.Copy(sound, part);
                     break;
                 default: return;

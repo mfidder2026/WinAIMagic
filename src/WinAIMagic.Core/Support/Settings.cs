@@ -154,6 +154,11 @@ public sealed class Settings : INotifyPropertyChanged
     public bool Heartbeat { get => Get(false); set => Set(value); }
     /// <summary>Opnames: make the text and the report as soon as a recording stops. Off: it starts the language model, minutes of work.</summary>
     public bool MeetingsAuto { get => Get(false); set => Set(value); }
+    /// <summary>Opnames: how many days the sound of a recording is kept once there is a text; 0: until then, −1: always.</summary>
+    public int MeetingsKeepSound { get => Get(-1); set => Set(value); }
+    /// <summary>Opnames: offer to record when a meeting app uses the microphone (off by default); and the apps never to ask about, one a line.</summary>
+    public bool MeetingsOffer { get => Get(false); set => Set(value); }
+    public string MeetingsNever { get => Get(""); set => Set(value); }
     /// <summary>The user closed the notice that the disk is not encrypted.</summary>
     public bool MeetingsBitLockerSeen { get => Get(false); set => Set(value); }
     public int HeartbeatMinutes { get => Get(60); set => Set(value); }

@@ -16,14 +16,49 @@ public sealed partial class AppState
     public MeetingRecorder Recorder { get; private set; } = null!;
     public MeetingWork MeetingWork { get; private set; } = null!;
 
-    private Microsoft.UI.Dispatching.DispatcherQueueTimer? recordTimer;
+    public CallOffers CallOffers { get; private set; } = null!;
+
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? recordTimer, offerTimer, soundTimer;
+
+    /// <summary>The switch in the settings of Opnames: look which app uses the microphone, or stop looking.</summary>
+    public void ApplyCallOffers()
+    {
+        if (Settings.MeetingsOffer) { offerTimer?.Start(); return; }
+        offerTimer?.Stop();
+        CallOffers.Forget();
+    }
+
+    private void DropOldSound()
+    {
+        try { Meetings.DropOldSound(Settings.MeetingsKeepSound, MeetingWork.IsBusy); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { AppLog.Error("Opnames", e.Message); }
+    }
     /// <summary>Ten times a second while a recording runs: the time and the level.</summary>
     public event Action? RecordTick;
 
     private void SetUpMeetings()
     {
         Recorder = new MeetingRecorder(Meetings, () => TestUrl != null ? new StandInMicrophone() : new MeetingMicrophone(),
-            () => Speech.Shared.Listening ? L("Je spreekt nu een vraag in. Stop dat eerst, dan kan de opname beginnen.") : null);
+            () => Speech.Shared.Listening ? L("Je spreekt nu een vraag in. Stop dat eerst, dan kan de opname beginnen.") : null,
+            others: a => TestUrl != null ? new StandInMicrophone(a?.Name ?? L("alle apps")) : new AppSoundInput(a),
+            listening: () => TestUrl != null && AppSounds.StandIn == null ? [] : AppSounds.Listening());
+        CallOffers = new CallOffers(Recorder, AppSounds.Listening);
+        CallOffers.Changed += () =>
+        {
+            if (CallOffers.Offer is not { } o) Notifier.WithdrawCall();
+            else if (o.Start) Notifier.AskCall(true, L($"{o.App.Name} gebruikt de microfoon"), L("Dit gesprek opnemen? Vertel het dan aan iedereen."));
+            else Notifier.AskCall(false, L($"Is het gesprek in {o.App.Name} voorbij?"), L("De opname loopt nog."));
+            Notify();
+        };
+        offerTimer = Ui.CreateTimer();
+        offerTimer.Interval = TimeSpan.FromSeconds(3);
+        offerTimer.Tick += (_, _) => Guarded(() => CallOffers.Look());
+        // the sound that is older than the user wants to keep it; an app that stays open for weeks looks too
+        _ = Task.Run(DropOldSound);
+        soundTimer = Ui.CreateTimer();
+        soundTimer.Interval = TimeSpan.FromHours(1);
+        soundTimer.Tick += (_, _) => Task.Run(DropOldSound);
+        soundTimer.Start();
         MeetingWork = new MeetingWork(Meetings, new MeetingEars(this)) { Writer = ct => OnUi(() => MeetingWriterAsync(ct)) };
         recordTimer = Ui.CreateTimer();
         recordTimer.Interval = TimeSpan.FromMilliseconds(100);
@@ -53,6 +88,8 @@ public sealed partial class AppState
     private void StopMeetings()
     {
         recordTimer?.Stop();
+        offerTimer?.Stop();
+        soundTimer?.Stop();
         Recorder.Stop(quitting: true);
         MeetingWork.CancelAll();
         // its programs end with it; a file half written is a .part
@@ -107,10 +144,10 @@ internal sealed class MeetingMicrophone : IMeetingInput
 
     public string Name => Microphone.DefaultName ?? L("Microfoon");
 
-    public void Start(Action<short[]> onSound)
+    public void Start(MeetingSound onSound)
     {
         Stop();
-        var m = new Microphone(MeetingAudio.Rate) { OnPiece = onSound };
+        var m = new Microphone(MeetingAudio.Rate) { OnPiece = sound => onSound(sound) };
         if (m.Start() is int code)
         {
             m.Dispose();
@@ -126,15 +163,15 @@ internal sealed class MeetingMicrophone : IMeetingInput
     }
 }
 
-/// <summary>With the fake engine: a tone that comes and goes, so a check of the screen never opens the real microphone.</summary>
-internal sealed class StandInMicrophone : IMeetingInput
+/// <summary>With the fake engine: a tone that comes and goes, so a check of the screen never opens the real microphone, nor hears another app.</summary>
+internal sealed class StandInMicrophone(string name = "Test") : IMeetingInput
 {
     private Timer? timer;
     private int at;
 
-    public string Name => "Test";
+    public string Name => name;
 
-    public void Start(Action<short[]> onSound)
+    public void Start(MeetingSound onSound)
     {
         const int piece = MeetingAudio.Rate / 10;
         timer = new Timer(_ =>

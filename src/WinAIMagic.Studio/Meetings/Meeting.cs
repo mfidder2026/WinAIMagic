@@ -4,13 +4,20 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using WinAIMagic.Core.Support;
+using static WinAIMagic.Core.Support.Lang;
 
 namespace WinAIMagic.Studio.Meetings;
 
 public enum MeetingStage { Recording, Recorded, Transcribed, Reported }
 
 /// <summary>Sound that is missing: the PC slept, or the microphone was gone. Where in the recording, and how long, in seconds.</summary>
-public sealed record MeetingGap(double At, double Seconds);
+/// <param name="Others">Of an online recording: the sound of the others was gone, not the microphone.</param>
+public sealed record MeetingGap(double At, double Seconds, bool? Others = null)
+{
+    [JsonIgnore]
+    public string Words => Others == true ? L($"Op {MeetingText.Clock(At)} ontbreekt {MeetingText.Clock(Seconds)} van de anderen: hun geluid kwam niet binnen.")
+        : L($"Op {MeetingText.Clock(At)} ontbreekt {MeetingText.Clock(Seconds)}: de pc sliep of de microfoon was weg.");
+}
 
 /// <summary>One recorded conversation of the page Opnames. Never a <c>Conversation</c>: Telegram, the phone and the shared chat reach
 /// those, and a recording must not be there. Its lists are replaced, never changed in place.</summary>
@@ -27,17 +34,24 @@ public sealed record Meeting
     public string? Microphone { get; set; }
     /// <summary>The sound came from a file, not from the microphone.</summary>
     public bool? Imported { get; set; }
+    /// <summary>An online conversation: the sound of the others is a second track (others.wav). <see cref="App"/>: whose sound; null: every app's.</summary>
+    public bool? Online { get; set; }
+    public string? App { get; set; }
+    /// <summary>More people sit at the microphone: they are told apart too, and nobody is "Ik".</summary>
+    public bool? Crowd { get; set; }
     /// <summary>The user said that everybody knows of the recording.</summary>
     public bool? Informed { get; set; }
     /// <summary>The loudness over the whole recording (0…1), for the drawing of the sound.</summary>
     public IReadOnlyList<float>? Peaks { get; set; }
-    /// <summary>What is spoken, and by how many people, when the user said so.</summary>
+    /// <summary>What is spoken, and by how many people, when the user said so. (Online: how many others.)</summary>
     public string? Language { get; set; }
     public int? People { get; set; }
     /// <summary>Names and terms the report may need, as the user typed them.</summary>
     public string? Terms { get; set; }
     /// <summary>What sort of conversation it was, when the user chose; else the model says.</summary>
     public MeetingKind? Kind { get; set; }
+    /// <summary>The sound was deleted after the time the user chose; the text is still there.</summary>
+    public DateTime? SoundGone { get; set; }
     /// <summary>Why the last step did not work.</summary>
     public string? Problem { get; set; }
 }

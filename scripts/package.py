@@ -162,6 +162,10 @@ def notices():
                  "- Silero VAD, Copyright (c) 2020-present Silero Team, MIT licence, in the format of the speech engine.\n")
     parts.append("\n## NVIDIA CUDA Toolkit runtime libraries\n\ncuBLAS and cuBLASLt are redistributed under the NVIDIA CUDA Toolkit EULA "
                  "(Attachment A). They are used only by this application.\n")
+    # online recordings: partly rewritten from its Swift code, so its whole licence goes along
+    parts.append("\n## Kleoth (recording online conversations)\n\nThe list of programs and the rules for when the app offers to record an online "
+                 "conversation are rewritten in C# after Kleoth (https://github.com/ofcRS/kleoth, commit "
+                 f"46c3ea4), and were changed:\n\n```\n{(ROOT / 'licenses/Kleoth.txt').read_text(encoding='utf-8').strip()}\n```\n")
     # the search index over the conversations
     apache = next((ENGINE / "python/Lib/site-packages").glob("requests-*.dist-info/**/LICENSE"), None)
     parts.append("\n## SQLite (search in the conversations)\n\nSQLite is in the public domain. Microsoft.Data.Sqlite: Copyright (c) "

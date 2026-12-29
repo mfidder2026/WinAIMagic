@@ -34,10 +34,11 @@ public sealed class SlotKeeperTests : ChatTest
 
     private Uri Url => new($"http://127.0.0.1:{port}");
 
+    /// <summary>The saves and restores of conversations; the start of a prompt has its own tests (KeptStartTests).</summary>
     private async Task<List<string>> SlotCalls()
     {
         var json = JsonNode.Parse(await Http.GetStringAsync(new Uri(Url, "stats")))!;
-        return json["slots"]!.AsArray().Select(n => n!.GetValue<string>()).ToList();
+        return json["slots"]!.AsArray().Select(n => n!.GetValue<string>()).Where(c => !c.Contains(" start-", StringComparison.Ordinal)).ToList();
     }
 
     private static string Id(Guid g) => g.ToString("D").ToUpperInvariant();

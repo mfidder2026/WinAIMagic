@@ -518,6 +518,11 @@ public sealed class ChatPage : IPage
         var other = c == null ? null : app.Chat.WaitingBehind(c.Id);
         gateBanner.Show(other != null);
         if (other is not { } o) return;
+        if (o == ChatClient.StartOwner)
+        {
+            gateText.SetIfChanged(L("Het model leest eerst zijn instructies. Daarna is dit gesprek aan de beurt."));
+            return;
+        }
         var title = app.Store.Find(o)?.DisplayTitle ?? "";
         gateText.SetIfChanged(L($"Wacht op het model: het schrijft nu in '{title}'. Daarna is dit gesprek aan de beurt."));
     }

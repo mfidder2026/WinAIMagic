@@ -38,6 +38,8 @@ public sealed class MeetingTranscript
     internal const double Pause = 1.5, Long = 60;
     /// <summary>The speaker of words for whom no voice was found.</summary>
     public const string Nobody = "S0";
+    /// <summary>The user, on the microphone of an online conversation.</summary>
+    public const string Me = "ME";
     /// <summary>So far from everybody's turns a word belongs to nobody known.</summary>
     internal const double Far = 3;
     /// <summary>So many words from the end of a sentence a change of speaker is taken to be at that end.</summary>
@@ -49,28 +51,72 @@ public sealed class MeetingTranscript
     public MeetingTranscript(IReadOnlyList<HeardWord> words, IReadOnlyList<SpeakerTurn> turns, string language = "nl", bool alone = true)
     {
         Language = language;
-        var names = new Dictionary<string, string>();
-        HeardWord? last = null;
-        var said = words.Where(w => w.Text.Trim().Length > 0).ToList();
-        var voices = said.Select(w =>
+        Number(Paragraphs(words, WhoSays(turns, alone)));
+    }
+
+    /// <summary>Two tracks, of an online conversation.</summary>
+    /// <param name="mine">What the microphone heard, without echo.</param>
+    /// <param name="near">Who talks at the microphone, when that is more than the user.</param>
+    /// <param name="alone">There is one other.</param>
+    public MeetingTranscript(IReadOnlyList<HeardWord> mine, IReadOnlyList<SpeakerTurn>? near, IReadOnlyList<HeardWord> theirs, IReadOnlyList<SpeakerTurn> turns, string language, bool alone)
+    {
+        Language = language;
+        Func<double, string?> there = WhoSays(turns, alone), here = _ => Me;
+        if (near != null) { var v = WhoSays(near, alone: false); here = x => v(x) is { } who ? "n" + who : null; }
+        List<Segment> a = Paragraphs(mine, here, [.. Paragraphs(theirs, there).Select(s => s.Start)]), b = Paragraphs(theirs, there, [.. Paragraphs(mine, here).Select(s => s.Start)]);
+        var all = new List<(bool Own, Segment S)>();
+        foreach (var (own, s) in a.Select(s => (true, s)).Concat(b.Select(s => (false, s))).OrderBy(x => x.s.Start))
         {
-            double middle = (w.Start + w.End) / 2;
-            return (turns.Count == 0 ? alone : turns.Any(t => middle > t.Start - Far && middle < t.End + Far)) ? SpeakerAt(middle, turns) ?? "" : null;
-        }).ToList();
+            // cut for a word that went to another place after all
+            if (all.Count > 0 && all[^1] is var last && last.Own == own && last.S.Speaker == s.Speaker && s.Start - last.S.End <= Pause && last.S.End - last.S.Start < Long)
+                all[^1] = (own, last.S with { Text = last.S.Text + " " + s.Text, End = Math.Max(last.S.End, s.End) });
+            else all.Add((own, s));
+        }
+        Number([.. all.Select(x => x.S)]);
+    }
+
+    /// <summary>Whoever talks then; null when nobody was found near.</summary>
+    private static Func<double, string?> WhoSays(IReadOnlyList<SpeakerTurn> turns, bool alone) => x =>
+        (turns.Count == 0 ? alone : turns.Any(t => x > t.Start - Far && x < t.End + Far)) ? "v" + SpeakerAt(x, turns) : null;
+
+    /// <summary>One track in paragraphs; a speaker is still the name <paramref name="who"/> gives, "" for nobody.</summary>
+    /// <param name="others">Moments somebody on the other track begins: a paragraph ends at the first end of a sentence after one, so what
+    /// is said between stands between.</param>
+    private static List<Segment> Paragraphs(IReadOnlyList<HeardWord> words, Func<double, string?> who, IReadOnlyList<double>? others = null)
+    {
+        var o = new List<Segment>();
+        var said = words.Where(w => w.Text.Trim().Length > 0).ToList();
+        var voices = said.Select(w => who((w.Start + w.End) / 2)).ToList();
         AtTheSentence(said, voices);
+        HeardWord? last = null;
+        int next = 0;
+        bool Waiting(double at) => others != null && next < others.Count && others[next] <= at;
         for (int i = 0; i < said.Count; i++)
         {
             var w = said[i];
             var text = w.Text.Trim();
-            // numbered in the order they first speak
-            var who = voices[i] is { } found ? names.TryGetValue(found, out var had) ? had : names[found] = $"S{names.Count + 1}" : Nobody;
-            if (!Speakers.Exists(s => s.Id == who)) Speakers.Add(new Voice(who));
-            if (Segments.Count > 0 && last != null && Segments[^1] is var s1 && s1.Speaker == who && w.Start - last.End <= Pause
-                && !(last.End - s1.Start >= Long && EndsSentence(last.Text)))
-                Segments[^1] = s1 with { Text = s1.Text + " " + text, End = Math.Max(w.End, s1.End) };
+            if (last != null && o[^1] is var s && s.Speaker == (voices[i] ?? "") && w.Start - last.End <= Pause
+                && !(EndsSentence(last.Text) && (last.End - s.Start >= Long || Waiting(w.Start))))
+                o[^1] = s with { Text = s.Text + " " + text, End = Math.Max(w.End, s.End) };
             else
-                Segments.Add(new Segment(Segments.Count + 1, who, w.Start, Math.Max(w.End, w.Start), text));
+            {
+                o.Add(new Segment(o.Count + 1, voices[i] ?? "", w.Start, Math.Max(w.End, w.Start), text));
+                while (Waiting(w.Start)) next++;
+            }
             last = w;
+        }
+        return o;
+    }
+
+    /// <summary>The speakers are numbered in the order they first speak.</summary>
+    private void Number(List<Segment> all)
+    {
+        var names = new Dictionary<string, string> { [""] = Nobody, [Me] = Me };
+        foreach (var s in all)
+        {
+            if (!names.TryGetValue(s.Speaker, out var id)) names[s.Speaker] = id = $"S{names.Count - 1}";
+            if (!Speakers.Exists(x => x.Id == id)) Speakers.Add(new Voice(id));
+            Segments.Add(s with { Id = Segments.Count + 1, Speaker = id });
         }
     }
 
@@ -114,7 +160,7 @@ public sealed class MeetingTranscript
     public List<Place> Places(IReadOnlyList<MeetingGap>? gaps = null)
     {
         var notes = new Queue<Place>((Unheard ?? []).Select(u => new Place(u.Start, null, L($"Niet verstaan, {MeetingText.Clock(u.Start)} tot {MeetingText.Clock(u.End)}")))
-            .Concat((gaps ?? []).Select(g => new Place(g.At, null, GapNote(g)))).OrderBy(i => i.Start));
+            .Concat((gaps ?? []).Select(g => new Place(g.At, null, g.Words))).OrderBy(i => i.Start));
         var o = new List<Place>();
         foreach (var s in Segments)
         {
@@ -125,12 +171,10 @@ public sealed class MeetingTranscript
         return o;
     }
 
-    public static string GapNote(MeetingGap g) => L($"Op {MeetingText.Clock(g.At)} ontbreekt {MeetingText.Clock(g.Seconds)}: de pc sliep of de microfoon was weg.");
-
     public string Name(string speaker)
     {
         if (Speakers.Find(s => s.Id == speaker)?.Name is { Length: > 0 } n) return n;
-        return speaker == Nobody ? L("Onbekende spreker") : L($"Spreker {speaker.TrimStart('S')}");
+        return speaker == Me ? L("Ik") : speaker == Nobody ? L("Onbekende spreker") : L($"Spreker {speaker.TrimStart('S')}");
     }
 
     public Segment? this[int id] => id >= 1 && id <= Segments.Count && Segments[id - 1].Id == id ? Segments[id - 1] : Segments.Find(s => s.Id == id);

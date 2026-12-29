@@ -150,8 +150,23 @@ public static class MeetingAudio
     }
 
     /// <summary>AAC at 96 kbit/s, the least Windows' own encoder has for this. Throws when the result is not as long as what went in.</summary>
-    public static async Task Compress(string from, string to, CancellationToken ct = default)
+    /// <param name="second">A track that sounds at the same time: both go into the one file.</param>
+    public static async Task Compress(string from, string to, CancellationToken ct = default, string? second = null)
     {
+        if (second != null)
+        {
+            var mix = to + ".mix.wav";
+            try
+            {
+                await Mix(from, second, mix, ct).ConfigureAwait(false);
+                await Compress(mix, to, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                try { File.Delete(mix); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
+            return;
+        }
         var profile = new MediaEncodingProfile { Container = new ContainerEncodingProperties { Subtype = "MPEG4" }, Audio = AudioEncodingProperties.CreateAac(Rate, 1, 96_000) };
         await Transcode(from, to, profile, ct).ConfigureAwait(false);
         // read back whole: what is on disk counts
@@ -167,6 +182,55 @@ public static class MeetingAudio
             try { File.Delete(check); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
+
+    /// <summary>Two tracks in one, as long as the longest.</summary>
+    private static async Task Mix(string one, string two, string to, CancellationToken ct)
+    {
+        string[] files = [one, two], made = [to + ".1.wav", to + ".2.wav"];
+        try
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                using (var own = Wav.Open(files[i])) if (own?.SampleRate == Rate) { made[i] = files[i]; continue; }
+                await Transcode(files[i], made[i], new MediaEncodingProfile { Container = new ContainerEncodingProperties { Subtype = "WAVE" }, Audio = AudioEncodingProperties.CreatePcm(Rate, 1, 16) }, ct).ConfigureAwait(false);
+            }
+            using Wav? a = Wav.Open(made[0]), b = Wav.Open(made[1]);
+            if (a == null || b == null) throw new MeetingException(L("Dit bestand heeft geen geluid dat Windows kan lezen."));
+            using var file = new FileStream(to, FileMode.Create, FileAccess.Write);
+            long all = Math.Max(a.Samples, b.Samples);
+            file.Write(Header(all * BytesPerSample));
+            short[] x = new short[65_536], y = new short[65_536];
+            for (long at = 0; at < all; at += x.Length)
+            {
+                ct.ThrowIfCancellationRequested();
+                Array.Clear(x);
+                Array.Clear(y);
+                a.Read(at, x);
+                b.Read(at, y);
+                for (int i = 0; i < x.Length; i++) x[i] = (short)Math.Clamp(x[i] + y[i], short.MinValue, short.MaxValue);
+                file.Write(MemoryMarshal.AsBytes(x.AsSpan(0, (int)Math.Min(all - at, x.Length))));
+            }
+        }
+        finally
+        {
+            for (int i = 0; i < 2; i++)
+                if (made[i] != files[i]) try { File.Delete(made[i]); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>Whether a recording holds nothing but zeros.</summary>
+    internal static bool Silent(string file)
+    {
+        using var w = Wav.Open(file);
+        if (w == null) return !File.Exists(file) || new FileInfo(file).Length <= HeaderBytes;
+        var part = new short[262_144];
+        for (long at = 0; w.Read(at, part) is > 0 and var n; at += n) if (part.AsSpan(0, n).ContainsAnyExcept((short)0)) return false;
+        return true;
+    }
+
+    /// <summary>Two tracks in one drawing: the loudest of the two.</summary>
+    internal static IReadOnlyList<float> Both(IReadOnlyList<float> a, IReadOnlyList<float> b) =>
+        [.. Enumerable.Range(0, Math.Max(a.Count, b.Count)).Select(i => Math.Max(i < a.Count ? a[i] : 0, i < b.Count ? b[i] : 0))];
 
     /// <summary>How long it lasts and how loud it is, in steps, for the drawing. Null: no sound Windows can read.</summary>
     public static async Task<(double? Seconds, IReadOnlyList<float> Peaks)> LengthAndPeaks(string file, CancellationToken ct = default)
@@ -253,11 +317,12 @@ public static class MeetingAudio
 }
 
 /// <summary>Writes what the microphone gives (one channel at 48 kHz, 16 bits) to disk as it comes in, on a thread of its own: at most the last
-/// moment is lost when the app stops.</summary>
+/// moment is lost when the app stops. With a clock (an online recording) every piece goes to its own moment: missing sound becomes silence, and
+/// a device whose clock runs a little differently is brought back a few samples at a time.</summary>
 public sealed class MeetingAudioWriter : IDisposable
 {
     private readonly object gate = new();
-    private readonly BlockingCollection<(short[]? Sound, DateTime Now, TaskCompletionSource? Reached)> pieces = [];
+    private readonly BlockingCollection<(short[]? Sound, double? Moment, DateTime Now, Action? Do)> pieces = [];
     private readonly FileStream file;
     private readonly string path;
     private readonly Thread thread;
@@ -267,11 +332,14 @@ public sealed class MeetingAudioWriter : IDisposable
     private readonly List<float> levels = [];
     private float level;
     private Exception? failure;
-    private bool closed;
+    private bool closed, heard;
+    private readonly MeetingClock? clock;
+    private readonly SteadyMoments steady = new();
 
-    public MeetingAudioWriter(string path)
+    public MeetingAudioWriter(string path, MeetingClock? clock = null)
     {
         this.path = path;
+        this.clock = clock;
         file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1);
         file.Write(MeetingAudio.Header());
         file.Flush(flushToDisk: true);
@@ -284,53 +352,99 @@ public sealed class MeetingAudioWriter : IDisposable
     public IReadOnlyList<MeetingGap> Gaps { get { lock (gate) return [.. gaps]; } }
     public IReadOnlyList<float> Peaks { get { lock (gate) return MeetingAudio.Shrink(levels); } }
     public Exception? Failure { get { lock (gate) return failure; } }
+    /// <summary>Something else than zeros came in.</summary>
+    public bool Heard { get { lock (gate) return heard; } }
     /// <summary>When the last sound came in; null while paused.</summary>
     public DateTime? LastSound { get { lock (gate) return last; } }
 
     /// <summary>From the microphone's thread; the array is not used again by the caller.</summary>
-    public void Append(short[] sound, DateTime? now = null)
+    /// <param name="host">When it began, on the clock; null: the device does not say.</param>
+    public void Append(short[] sound, DateTime? now = null, double? host = null)
     {
         if (sound.Length == 0) return;
+        double length = (double)sound.Length / MeetingAudio.Rate;
+        double? moment = clock == null ? null : host is { } h ? clock.Moment(h, length) : steady.Next(clock.Now() - length, length);
         // (a piece that comes after the end has no place any more)
-        try { pieces.Add((sound, now ?? DateTime.UtcNow, null)); } catch (InvalidOperationException) { }
+        try { pieces.Add((sound, moment, now ?? DateTime.UtcNow, null)); } catch (InvalidOperationException) { }
+    }
+
+    /// <summary>On the writer's thread, after all that came in; returns when it is done.</summary>
+    private bool After(Action what)
+    {
+        using var reached = new ManualResetEventSlim();
+        try { pieces.Add((null, null, default, () => { try { what(); } finally { reached.Set(); } })); } catch (InvalidOperationException) { return false; }
+        reached.Wait();
+        return true;
+    }
+
+    /// <summary>Silence up to here, for the time a track had no sound.</summary>
+    public void Fill(double seconds) => After(() => Silence((long)Math.Round(seconds * MeetingAudio.Rate) - samples));
+
+    /// <summary>The file grows; Windows gives zeros for what was not written.</summary>
+    private void Silence(long count)
+    {
+        if (count <= 0 || Failure != null) return;
+        try
+        {
+            long end = MeetingAudio.HeaderBytes + (samples + count) * MeetingAudio.BytesPerSample;
+            file.SetLength(end);
+            file.Position = end;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { lock (gate) failure = e; return; }
+        lock (gate) { samples += count; Draw(0); }
+    }
+
+    /// <summary>Four a second is plenty for a drawing. (Locked.)</summary>
+    private void Draw(float loud)
+    {
+        int place = (int)(samples * 4 / MeetingAudio.Rate);
+        if (place < levels.Count) levels[^1] = Math.Max(levels[^1], loud);
+        else while (levels.Count <= place) levels.Add(loud);
     }
 
     /// <summary>Waits until all that came in is written. The next silence is wanted (a pause), so it is no gap.</summary>
     public void Pause()
     {
-        var reached = new TaskCompletionSource();
-        try { pieces.Add((null, default, reached)); } catch (InvalidOperationException) { return; }
-        reached.Task.Wait();
+        if (!After(() => { })) return;
+        steady.Reset();
         lock (gate) { last = null; level = 0; }
     }
 
     private void Work()
     {
-        foreach (var (sound, now, reached) in pieces.GetConsumingEnumerable())
+        foreach (var (sound, moment, now, what) in pieces.GetConsumingEnumerable())
         {
-            if (sound != null && Failure == null) Write(sound, now);
-            reached?.SetResult();
+            if (sound != null && Failure == null) Write(sound, moment, now);
+            what?.Invoke();
         }
     }
 
-    private void Write(short[] sound, DateTime now)
+    private void Write(short[] sound, double? moment, DateTime now)
     {
-        try { file.Write(MemoryMarshal.AsBytes(sound.AsSpan())); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { lock (gate) failure = e; return; }
-        float loud = MeetingAudio.Level(sound);
         double length = (double)sound.Length / MeetingAudio.Rate;
-        bool sync;
         lock (gate)
         {
             // the time between two pieces of sound, less what this piece itself holds
             if (last is { } before && (now - before).TotalSeconds - length > 1.5) gaps.Add(new((double)samples / MeetingAudio.Rate, (now - before).TotalSeconds - length));
             last = now;
+        }
+        if (moment is { } m && clock?.Place(m) is { } place)
+        {
+            double behind = place * MeetingAudio.Rate - samples;
+            if (behind > MeetingClock.Hole * MeetingAudio.Rate) { Silence((long)behind); behind = 0; }
+            sound = MeetingClock.Stretch(sound, MeetingClock.Correction(behind, sound.Length));
+        }
+        if (Failure != null) return;
+        try { file.Write(MemoryMarshal.AsBytes(sound.AsSpan())); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { lock (gate) failure = e; return; }
+        float loud = MeetingAudio.Level(sound);
+        bool some = sound.AsSpan().ContainsAnyExcept((short)0), sync;
+        lock (gate)
+        {
             samples += sound.Length;
             level = loud;
-            // four a second is plenty for a drawing
-            int place = (int)(samples * 4 / MeetingAudio.Rate);
-            if (place < levels.Count) levels[^1] = Math.Max(levels[^1], loud);
-            else while (levels.Count <= place) levels.Add(loud);
+            heard |= some;
+            Draw(loud);
             sync = samples - synced > 10 * MeetingAudio.Rate;
             if (sync) synced = samples;
         }

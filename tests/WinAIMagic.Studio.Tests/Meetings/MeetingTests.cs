@@ -55,13 +55,13 @@ public abstract class MeetingTestBase : IDisposable
 public sealed class MeetingTests : MeetingTestBase
 {
     /// <summary>A microphone that gives what the test gives it.</summary>
-    private sealed class FakeInput : IMeetingInput
+    internal sealed class FakeInput : IMeetingInput
     {
         public string Name => "Testmicrofoon";
-        public Action<short[]>? OnSound;
+        public MeetingSound? OnSound;
         public int Starts;
         public bool Broken;
-        public void Start(Action<short[]> onSound)
+        public void Start(MeetingSound onSound)
         {
             if (Broken) throw new MeetingException("Er is geen microfoon aangesloten.");
             Starts++;

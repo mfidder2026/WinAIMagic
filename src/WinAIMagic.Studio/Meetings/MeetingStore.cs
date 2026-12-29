@@ -9,7 +9,7 @@ namespace WinAIMagic.Studio.Meetings;
 /// data folder, which other users of the PC cannot open, and which Windows' file history leaves out. Safe from any thread.</summary>
 public sealed class MeetingStore : IDisposable
 {
-    public const string RecordingName = "recording.wav", MeetingName = "meeting.json", WordsName = "words.json", TranscriptName = "transcript.json",
+    public const string RecordingName = "recording.wav", OthersName = "others.wav", MeetingName = "meeting.json", WordsName = "words.json", TranscriptName = "transcript.json",
         NotesName = "notes.json", ReportName = "report.json";
 
     private readonly object gate = new();
@@ -68,6 +68,9 @@ public sealed class MeetingStore : IDisposable
         try { return Directory.EnumerateFiles(Folder(id)).FirstOrDefault(f => Path.GetFileNameWithoutExtension(f) == "audio"); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
+
+    /// <summary>The sound of the others in an online conversation, when there is any.</summary>
+    public string? Others(Guid id) => new[] { OthersName, "others.m4a" }.Select(n => FileOf(id, n)).FirstOrDefault(File.Exists);
 
     /// <summary>Whole or not at all.</summary>
     internal static void Put(string file, string text)
@@ -138,7 +141,13 @@ public sealed class MeetingStore : IDisposable
     /// that hears the original.</summary>
     public async Task KeepSmall(Guid id, CancellationToken ct = default)
     {
-        string from = FileOf(id, RecordingName), part = FileOf(id, "audio.part.m4a"), to = FileOf(id, "audio.m4a");
+        await KeepSmall(id, RecordingName, "audio", ct).ConfigureAwait(false);
+        await KeepSmall(id, OthersName, "others", ct).ConfigureAwait(false);
+    }
+
+    private async Task KeepSmall(Guid id, string large, string small, CancellationToken ct)
+    {
+        string from = FileOf(id, large), part = FileOf(id, small + ".part.m4a"), to = FileOf(id, small + ".m4a");
         if (this[id] == null || id == Live || !File.Exists(from)) return;
         try
         {
@@ -231,7 +240,12 @@ public sealed class MeetingStore : IDisposable
         var (seconds, peaks) = await Task.Run(async () =>
         {
             MeetingAudio.Close(file);
-            return await MeetingAudio.LengthAndPeaks(file).ConfigureAwait(false);
+            var (length, drawn) = await MeetingAudio.LengthAndPeaks(file).ConfigureAwait(false);
+            if (Others(id) is not { } second) return (length, drawn);
+            MeetingAudio.Close(second);
+            if (MeetingAudio.Silent(second)) { File.Delete(second); return (length, drawn); }
+            var (its, more) = await MeetingAudio.LengthAndPeaks(second).ConfigureAwait(false);
+            return (Math.Max(length ?? 0, its ?? 0), MeetingAudio.Both(drawn, more));
         }).ConfigureAwait(false);
         Update(id, m => { m.Stage = MeetingStage.Recorded; m.Duration = seconds ?? 0; m.Peaks = peaks; });
         AppLog.Info("Opnames", $"{id} recovered, {(int)(seconds ?? 0)} s");
@@ -342,6 +356,51 @@ public sealed class MeetingStore : IDisposable
         }
         return o;
     });
+
+    // MARK: - how long the sound is kept
+
+    /// <summary>The times the user can choose, in days; 0: until the text is there. Any other number deletes nothing.</summary>
+    public static readonly IReadOnlyList<int> SoundDays = [90, 30, 7, 0];
+
+    /// <summary>Every file with sound of a recording: both tracks, and what was left of making them small or of listening to them.</summary>
+    private List<string> Sounds(Guid id)
+    {
+        try { return [.. Directory.EnumerateFiles(Folder(id)).Where(f => Path.GetFileName(f).Split('.')[0] is "audio" or "recording" or "others" or "hear" or "length")]; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    /// <summary>The recordings whose sound has been kept long enough. Only with a text that can be read: until then the sound is all there is.
+    /// Counted from when it came into the library, so an old file that was brought in is not gone at once.</summary>
+    public IReadOnlyList<Guid> SoundToDrop(int days, DateTime? now = null)
+    {
+        if (!SoundDays.Contains(days)) return [];
+        var at = now ?? DateTime.Now;
+        return [.. Meetings.Where(m =>
+        {
+            if (m.Stage is not (MeetingStage.Transcribed or MeetingStage.Reported) || m.Id == Live) return false;
+            var came = Directory.GetCreationTime(Folder(m.Id));
+            if (m.Imported != true && m.Date > came) came = m.Date;
+            return (at - came).TotalDays >= days && Sounds(m.Id).Count > 0 && Transcript(m.Id)?.Segments.Count > 0;
+        }).Select(m => m.Id)];
+    }
+
+    /// <summary>Deletes that sound; the text and the report stay. How many recordings it was.</summary>
+    /// <param name="except">What is being worked on.</param>
+    public int DropOldSound(int days, Func<Guid, bool>? except = null, DateTime? now = null)
+    {
+        int n = 0;
+        foreach (var id in SoundToDrop(days, now))
+        {
+            if (except?.Invoke(id) == true) continue;
+            foreach (var f in Sounds(id)) try { File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            // (what could not go is tried again the next time)
+            if (Sounds(id).Count > 0) { AppLog.Error("Opnames", $"{id}: the sound could not be deleted"); continue; }
+            Update(id, m => m.SoundGone = now ?? DateTime.Now);
+            n++;
+        }
+        if (n > 0) AppLog.Info("Opnames", $"sound of {n} recordings deleted, kept for {days} days");
+        return n;
+    }
 
     public void Dispose() => Search.Dispose();
 }

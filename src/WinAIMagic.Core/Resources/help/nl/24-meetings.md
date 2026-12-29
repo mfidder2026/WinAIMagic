@@ -1,13 +1,13 @@
 ---
 title: Opnames
 icon: Mic
-keywords: gesprekkenbibliotheek opnemen opname gesprek vergadering microfoon geluid BitLocker OneDrive importeren m4a mp3 wav herstel pauze markeren transcript tekst sprekers spraakmodel verslag samenvatting besluiten acties zoeken export word pdf srt vraag
+keywords: gesprekkenbibliotheek opnemen opname gesprek vergadering microfoon geluid BitLocker OneDrive importeren m4a mp3 wav herstel pauze markeren transcript tekst sprekers spraakmodel verslag samenvatting besluiten acties zoeken export word pdf srt vraag bewaartijd wissen online teams zoom webex browser koptelefoon echo
 ---
 Bij **Opnames** neem je een gesprek op en vind je het later terug. Alles blijft op deze pc.
 
 ## Een gesprek opnemen
 1. Vertel de anderen dat je opneemt. Bij sommige bedrijven mag dat niet.
-2. Klik op **Nieuwe opname**. Lukt het niet, kijk dan in Windows bij **Instellingen → Privacy en beveiliging → Microfoon** of bureaublad-apps de microfoon mogen gebruiken.
+2. Klik op **Nieuwe opname** en kies **In de ruimte**. Lukt het niet, kijk dan in Windows bij **Instellingen → Privacy en beveiliging → Microfoon** of bureaublad-apps de microfoon mogen gebruiken.
 3. Kijk of de balkjes bewegen als iemand praat. Bewegen ze nauwelijks, zet de microfoon dan dichterbij.
 4. Klik op **Stop** als het gesprek klaar is.
 
@@ -16,6 +16,31 @@ Bij **Opnames** neem je een gesprek op en vind je het later terug. Alles blijft 
 - Een rode stip in de zijbalk laat zien dat er een opname loopt. Je mag het venster sluiten: de opname gaat door. Het pictogram bij de klok vertelt dat er een opname loopt; klik er met rechts op om hem te stoppen.
 
 > Klap de laptop niet dicht tijdens het gesprek. Dan stopt het geluid tot je hem weer openklapt. De app schrijft erbij wat er ontbreekt.
+
+## Een online gesprek opnemen
+Voor een gesprek in Teams, Zoom, Webex of een browser. Windows vraagt hiervoor geen toestemming: de opname begint dus meteen.
+
+1. Vertel het de anderen: Teams en Zoom laten niet zien dat je opneemt.
+2. Klik op **Nieuwe opname** en kies **Online gesprek**.
+3. Kijk of beide rijen balkjes bewegen: boven je microfoon, onder de anderen. Doe voor een belangrijk gesprek eerst een korte proef.
+4. Klik op **Stop** als het gesprek klaar is.
+
+- Je ziet van welke app het geluid komt. Klik erop om een andere app te kiezen. Bij **alle apps** komen muziek en meldingen er ook in.
+- In het transcript ben jij **Ik**. De anderen worden uit elkaar gehouden. Je kunt alle namen aanpassen.
+- Zit je met meer mensen aan deze kant, zet dan **Meer mensen aan deze kant** aan voordat je het transcript maakt.
+- Gebruik liever een koptelefoon. Met luidsprekers hoort je microfoon de anderen ook. De app haalt die dubbele woorden weg, maar als jullie door elkaar praten blijft er soms een los woord staan.
+
+> Komt het geluid van de anderen niet binnen, dan zegt de app dat. Je microfoon wordt intussen gewoon opgenomen.
+
+### Vragen of je wilt opnemen
+Zet rechtsboven bij de instellingen **Vraag bij een online gesprek of ik wil opnemen** aan. Gebruikt Teams, Zoom of een browser de microfoon, dan krijg je een stille melding met **Opnemen**, **Niet nu** en **Nooit voor deze app**. Lijkt het gesprek voorbij, dan vraagt de app of je wilt stoppen. De app begint en stopt nooit vanzelf. Sluit je het venster, dan blijft de app hiervoor bij de klok staan.
+
+## Hoe lang het geluid blijft
+De app bewaart het geluid altijd, tot je iets anders kiest. Klik rechtsboven op de instellingen en kies bij **Geluid bewaren** 90, 30 of 7 dagen, of tot de tekst klaar is. Daarna wist de app alleen het geluid, ook dat van de anderen in een online gesprek. De tekst en het verslag blijven.
+
+- Gewist geluid is niet terug te halen, en je kunt er geen nieuw transcript van maken.
+- Een opname zonder tekst houdt altijd haar geluid.
+- Maak je reservekopieën van deze pc, dan blijft het geluid daarin staan.
 
 ## Een bestand importeren
 Klik op **Importeer** of sleep een geluidsbestand naar de lijst: m4a, mp3 of wav.

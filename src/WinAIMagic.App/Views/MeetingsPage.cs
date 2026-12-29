@@ -108,6 +108,8 @@ public sealed class MeetingsPage : IPage
     private readonly TextBlock none = Ui.Label("", 13, Theme.Secondary, wrap: true);
     private readonly StackPanel bringing;
     private readonly Button start, import;
+    private readonly Border offer = new();
+    private CallWatch.Offer? shownOffer;
     private readonly Dictionary<Guid, (ProgressRing Ring, TextBlock State)> states = [];
     private IReadOnlyDictionary<Guid, IReadOnlyList<MeetingStore.Hit>> found = new Dictionary<Guid, IReadOnlyList<MeetingStore.Hit>>();
     private MeetingPage? open;
@@ -122,14 +124,24 @@ public sealed class MeetingsPage : IPage
         var settings = Ui.IconBtn(Glyph.Settings, () => { }, L("Instellingen van Opnames"));
         settings.Click += (_, _) => ChatUi.Popover(SettingsPanel(), 420).ShowAt(settings);
         import = Ui.Btn(L("Importeer…"), Choose, Glyph.Download).Tip(L("Een opname uit een bestand: m4a, mp3 of wav"));
-        start = Ui.Btn(L("Nieuwe opname"), () => app.Recorder.Start(), Glyph.Mic, Theme.Red);
+        start = Ui.Btn(L("Nieuwe opname"), () => { }, Glyph.Mic, Theme.Red).Tip(L("In de ruimte: je microfoon. Online gesprek: je microfoon en het geluid van Teams, Zoom of een andere app."));
+        var kinds = new MenuFlyout();
+        void Kind(string text, string icon, bool online)
+        {
+            var i = new MenuFlyoutItem { Text = text, Icon = Ui.Icon(icon) };
+            i.Click += (_, _) => app.Recorder.Start(online);
+            kinds.Items.Add(i);
+        }
+        Kind(L("In de ruimte"), Glyph.People, false);
+        Kind(L("Online gesprek"), Glyph.Video, true);
+        start.Flyout = kinds;
         search.TextChanged += (_, _) => Search();
         AutomationProperties.SetName(search, L("Zoek in titels, teksten en verslagen…"));
         var ring = new ProgressRing { Width = 16, Height = 16 };
         bringing = Ui.H(8, ring, Ui.Label(L("Het bestand wordt overgenomen…"), 13, Theme.Secondary)).Show(false);
         library = Ui.Page(
             Ui.PageHead(Ui.PageIcon(Glyph.Mic), L("Opnames"), Ui.Label(L("Neem een gesprek op en vind het terug. Alles blijft op deze pc."), 14, Theme.Secondary, wrap: true), settings, import, start),
-            notes, recording, interrupted,
+            notes, offer, recording, interrupted,
             Ui.Card(Ui.V(10, search, none, rows, bringing), L("Alle opnames"), Glyph.Bullets, Theme.Violet));
         host.Children.Add(library);
         host.DragOver += (_, e) => e.AcceptedOperation = open == null && e.DataView.Contains(StandardDataFormats.StorageItems) ? DataPackageOperation.Copy : DataPackageOperation.None;
@@ -182,6 +194,13 @@ public sealed class MeetingsPage : IPage
         }
         notes.Show(notes.Children.Count > 0);
 
+        if (app.CallOffers.Offer != shownOffer)
+        {
+            shownOffer = app.CallOffers.Offer;
+            offer.Child = shownOffer == null ? null : Offer(shownOffer);
+        }
+        offer.Show(shownOffer != null);
+
         if (r.IsActive && recording.Child == null) recording.Child = new RecordingCard(app, id => Open(id)).View;
         else if (!r.IsActive) recording.Child = null;
         recording.Show(r.IsActive);
@@ -196,6 +215,21 @@ public sealed class MeetingsPage : IPage
         }
         interrupted.Show(broken.Count > 0);
         ShowList();
+    }
+
+    /// <summary>The same question as the notification.</summary>
+    private Border Offer(CallWatch.Offer o)
+    {
+        Button Answer(string text, CallOffers.Answer a, Color? tint = null) => Ui.Btn(text, () => app.CallOffers.Reply(a), null, tint);
+        var tint = o.Start ? Theme.Accent : Theme.Amber;
+        var b = Ui.Rounded(Theme.Solid(tint, 0.10), 14, Ui.Row("auto,*,auto,auto,auto", 12, Ui.Icon(o.Start ? Glyph.Video : Glyph.HangUp, 20, Theme.Solid(tint)),
+            Ui.V(2, Ui.Bold(o.Start ? L($"{o.App.Name} gebruikt de microfoon") : L($"Is het gesprek in {o.App.Name} voorbij?")),
+                Ui.Caption(o.Start ? L("Dit gesprek opnemen? Vertel het dan aan iedereen.") : L("De opname loopt nog."))),
+            o.Start ? Answer(L("Nooit voor deze app"), CallOffers.Answer.Never) : null,
+            Answer(o.Start ? L("Niet nu") : L("Ga door"), CallOffers.Answer.No),
+            Answer(o.Start ? L("Opnemen") : L("Stop de opname"), CallOffers.Answer.Yes, Theme.Red)));
+        b.Padding = new Thickness(14);
+        return b;
     }
 
     private Border Interrupted(Meeting m)
@@ -251,7 +285,7 @@ public sealed class MeetingsPage : IPage
         states[m.Id] = (ring, state);
         var time = Ui.Label(MeetingLook.Clock(m.Duration), 13, Theme.Secondary);
         time.TextAlignment = TextAlignment.Right;
-        var b = MeetingLook.Plain(Ui.Row("22,*,auto,auto,64", 12, Ui.Icon(m.Imported == true ? Glyph.Download : Glyph.Sound, 15, Theme.Solid(Theme.Accent)),
+        var b = MeetingLook.Plain(Ui.Row("22,*,auto,auto,64", 12, Ui.Icon(m.Imported == true ? Glyph.Download : m.Online == true ? Glyph.Video : Glyph.Sound, 15, Theme.Solid(Theme.Accent)),
             Ui.V(1, Ui.Label(m.Title, 14), Ui.Label(m.Date.ToString("f", MeetingText.Culture), 12, Theme.Secondary)), ring, state, time), () => Open(m.Id), m.Title);
         b.Padding = new Thickness(6, 8, 6, 8);
         var menu = new MenuFlyout();
@@ -364,9 +398,57 @@ public sealed class MeetingsPage : IPage
     {
         var s = Settings.Shared;
         var o = Ui.V(14, SettingsDialog.Toggle(L("Na het stoppen meteen verwerken"), s.MeetingsAuto, v => s.MeetingsAuto = v,
-            L("Maakt na elke opname vanzelf het transcript en het verslag. Daarvoor start de app het gekozen taalmodel.")), Ui.Divider(), new SpeechModelsRow(app).View);
+            L("Maakt na elke opname vanzelf het transcript en het verslag. Daarvoor start de app het gekozen taalmodel.")),
+            SettingsDialog.Toggle(L("Vraag bij een online gesprek of ik wil opnemen"), s.MeetingsOffer, v => { s.MeetingsOffer = v; app.ApplyCallOffers(); },
+                L("Zodra Teams, Zoom, Webex of een browser de microfoon gebruikt, krijg je een stille melding. Opnemen begint nooit vanzelf. De app leest geen venstertitels en blijft bij de klok staan.")));
+        if (s.MeetingsNever.Length > 0)
+        {
+            var never = string.Join(", ", s.MeetingsNever.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(id => CallApp.All.FirstOrDefault(a => a.Id == id)?.Name ?? id).Distinct());
+            var line = Ui.Row("*,auto", 8, Ui.Caption(L($"Nooit voor: {never}")));
+            var clear = Ui.Btn(L("Wis"), () => { s.MeetingsNever = ""; line.Show(false); });
+            Grid.SetColumn(clear, 1);
+            line.Children.Add(clear);
+            o.Children.Add(line);
+        }
+        o.Children.Add(KeepSound());
+        o.Children.Add(Ui.Divider());
+        o.Children.Add(new SpeechModelsRow(app).View);
         o.Width = 380;
         return o;
+    }
+
+    /// <summary>How long the sound stays. Sound that is too old already goes at once, so that is asked first.</summary>
+    private StackPanel KeepSound()
+    {
+        var s = Settings.Shared;
+        (string Text, int Days)[] times = [(L("Altijd"), -1), .. MeetingStore.SoundDays.Select(d => (d == 0 ? L("Tot de tekst klaar is") : L($"{d} dagen"), d))];
+        ComboBox pick = null!;
+        bool back = false;
+        void Chosen(int days)
+        {
+            s.MeetingsKeepSound = days;
+            _ = Task.Run(() => app.Meetings.DropOldSound(days, app.MeetingWork.IsBusy));
+        }
+        pick = SettingsDialog.Pick(times, s.MeetingsKeepSound, days =>
+        {
+            if (back || days == s.MeetingsKeepSound) return;
+            int n = app.Meetings.SoundToDrop(days).Count;
+            if (n == 0) { Chosen(days); return; }
+            // the list shows what is still chosen, until there is a yes
+            back = true;
+            pick.SelectedIndex = Array.FindIndex(times, t => t.Days == s.MeetingsKeepSound);
+            back = false;
+            Ui.AskAt(pick, L("Geluid nu wissen?"), L($"Aantal opnames waarvan het geluid al ouder is: {n}. Dat geluid wordt meteen gewist en is niet terug te halen. De teksten en verslagen blijven."), L("Wis het geluid"), () =>
+            {
+                Chosen(days);
+                back = true;
+                pick.SelectedIndex = Array.FindIndex(times, t => t.Days == days);
+                back = false;
+            });
+        });
+        AutomationProperties.SetName(pick, L("Geluid bewaren"));
+        return Ui.V(4, Ui.Row("*,auto", 10, Ui.Label(L("Geluid bewaren"), 14), pick),
+            Ui.Caption(L("Daarna wist de app het geluid; de tekst en het verslag blijven. Een opname zonder tekst houdt altijd haar geluid.")));
     }
 }
 
@@ -375,24 +457,73 @@ internal sealed class RecordingCard
 {
     public FrameworkElement View { get; }
 
-    private const int Bars = 24;
+    /// <summary>How loud it is, in bars that light up.</summary>
+    private sealed class Meter
+    {
+        private const int Bars = 24;
+        public StackPanel View { get; } = Ui.H(3);
+        private readonly Border[] bars = new Border[Bars];
+        private int lit = -1;
+
+        public Meter(double height, string name)
+        {
+            View.VerticalAlignment = VerticalAlignment.Center;
+            for (int i = 0; i < Bars; i++) View.Children.Add(bars[i] = new Border { Width = 5, Height = height, CornerRadius = new CornerRadius(2) });
+            AutomationProperties.SetName(View, name);
+        }
+
+        public void Show(float level)
+        {
+            int now = (int)Math.Ceiling(Math.Clamp(level, 0, 1) * Bars);
+            if (now == lit) return;
+            lit = now;
+            for (int i = 0; i < Bars; i++)
+                bars[i].Background = i < now ? Theme.Solid(i > Bars * 9 / 10 ? Theme.Pink : i > Bars * 7 / 10 ? Theme.Amber : Theme.Mint) : Theme.Solid(Colors.White, 0.10);
+        }
+    }
+
+    private readonly Meter meter;
+    /// <summary>Of an online conversation: the sound of the others, whose it is, and what is wrong with it.</summary>
+    private readonly Meter? theirMeter;
+    private readonly DropDownButton? whose;
+    private readonly TextBlock trouble = Ui.Label("", 13, Theme.Solid(Theme.Amber), wrap: true);
     private readonly AppState app;
     private readonly Ellipse dot = new() { Width = 10, Height = 10, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock clock = Ui.Label("0:00", 44, null, FontWeights.Bold, display: true), microphone = Ui.Label("", 12, Theme.Secondary), marks = Ui.Label("", 12, Theme.Secondary),
         gaps = Ui.Label("", 12, Theme.Secondary), warning = Ui.Label("", 13, Theme.Solid(Theme.Amber), wrap: true);
-    private readonly Border[] bars = new Border[Bars];
     private readonly Button pause;
     private bool? paused;
-    private int lit = -1;
 
     public RecordingCard(AppState app, Action<Guid> stopped)
     {
         this.app = app;
         var r = app.Recorder;
-        var level = Ui.H(3);
-        level.VerticalAlignment = VerticalAlignment.Center;
-        for (int i = 0; i < Bars; i++) level.Children.Add(bars[i] = new Border { Width = 5, Height = 34, CornerRadius = new CornerRadius(2) });
-        AutomationProperties.SetName(level, L("Geluidsniveau"));
+        bool online = r.Meeting?.Online == true;
+        meter = new Meter(online ? 14 : 34, L("Geluidsniveau"));
+        FrameworkElement level = meter.View;
+        if (online)
+        {
+            theirMeter = new Meter(14, L("Geluidsniveau van de anderen"));
+            level = Ui.V(6, Ui.H(8, Ui.Icon(Glyph.Mic, 13, Theme.Secondary), meter.View), Ui.H(8, Ui.Icon(Glyph.Speaker, 13, Theme.Secondary), theirMeter.View));
+            level.VerticalAlignment = VerticalAlignment.Center;
+            whose = new DropDownButton { Padding = new Thickness(8, 2, 8, 2), FontSize = 12 };
+            var menu = new MenuFlyout();
+            menu.Opening += (_, _) =>
+            {
+                menu.Items.Clear();
+                void Add(string name, CallApp? a)
+                {
+                    var i = new RadioMenuFlyoutItem { Text = name, IsChecked = r.App == a };
+                    i.Click += (_, _) => r.Take(a);
+                    menu.Items.Add(i);
+                }
+                Add(L("Alle apps"), null);
+                menu.Items.Add(new MenuFlyoutSeparator());
+                foreach (var a in AppSounds.Open()) Add(a.Name, a);
+            };
+            whose.Flyout = menu;
+            whose.Tip(L("Kies van welke app het geluid wordt opgenomen"));
+        }
         pause = Ui.Btn("", () => { if (r.State == MeetingRecorder.Phase.Paused) r.Resume(); else r.Pause(); });
         var title = new TextBox { Text = r.Meeting?.Title ?? "", PlaceholderText = L("Titel van het gesprek") };
         title.TextChanged += (_, _) => r.Rename(title.Text);
@@ -400,7 +531,8 @@ internal sealed class RecordingCard
         var informed = new CheckBox
         {
             IsChecked = r.Meeting?.Informed == true,
-            Content = Ui.V(2, Ui.Label(L("Alle deelnemers weten dat ik opneem"), 14), Ui.Caption(L("Vertel het voordat je begint. Bij sommige bedrijven mag opnemen niet."))),
+            Content = Ui.V(2, Ui.Label(L("Alle deelnemers weten dat ik opneem"), 14), Ui.Caption(online ? L("Zij zien in Teams of Zoom niet dat je opneemt: zeg het zelf, ook tegen wie later binnenkomt. Bij sommige bedrijven mag het niet.")
+                : L("Vertel het voordat je begint. Bij sommige bedrijven mag opnemen niet."))),
         };
         informed.Click += (_, _) => r.SetInformed(informed.IsChecked == true);
         clock.MinWidth = 110;
@@ -408,7 +540,8 @@ internal sealed class RecordingCard
             Ui.Row("auto,auto,auto,*,auto,auto,auto", 14, dot, clock, level, null,
                 Ui.Btn(L("Markeer"), r.Mark, Glyph.Star).Tip(L("Onthoudt dit moment, zodat je het terugvindt")), pause,
                 Ui.Btn(L("Stop"), () => { if (r.Stop() is { } m) stopped(m.Id); }, Glyph.Stop, Theme.Red)),
-            title, Ui.H(16, Ui.H(5, Ui.Icon(Glyph.Mic, 12, Theme.Secondary), microphone), marks, gaps), warning, informed), glow: Theme.Red);
+            title, Ui.H(16, Ui.H(5, Ui.Icon(Glyph.Mic, 12, Theme.Secondary), microphone), whose, marks, gaps), warning, trouble,
+            online ? Ui.Row("auto,*", 6, Ui.Icon(Glyph.Headphones, 12, Theme.Secondary), Ui.Caption(L("Met een koptelefoon hoort je microfoon de anderen niet; dan klopt beter wie wat zei."))) : null, informed), glow: Theme.Red);
         View.Loaded += (_, _) => app.RecordTick += Tick;
         View.Unloaded += (_, _) => app.RecordTick -= Tick;
         app.Watch(View, Refresh);
@@ -419,11 +552,8 @@ internal sealed class RecordingCard
     {
         var r = app.Recorder;
         clock.SetIfChanged(MeetingLook.Clock(r.Seconds));
-        int now = (int)Math.Ceiling(Math.Clamp(r.Level, 0, 1) * Bars);
-        if (now == lit) return;
-        lit = now;
-        for (int i = 0; i < Bars; i++)
-            bars[i].Background = i < now ? Theme.Solid(i > Bars * 9 / 10 ? Theme.Pink : i > Bars * 7 / 10 ? Theme.Amber : Theme.Mint) : Theme.Solid(Colors.White, 0.10);
+        meter.Show(r.Level);
+        theirMeter?.Show(r.OthersLevel);
     }
 
     private void Refresh()
@@ -445,6 +575,17 @@ internal sealed class RecordingCard
         gaps.SetIfChanged(m.Gaps.Count > 0 ? L($"{m.Gaps.Count} keer onderbroken") : "");
         warning.SetIfChanged(r.Warning ?? "");
         warning.Show(r.Warning != null);
+        if (whose == null) return;
+        var from = r.OthersFrom.Length > 0 ? r.OthersFrom : r.App?.Name ?? L("alle apps");
+        var line = L($"Geluid van {from}");
+        if (whose.Content as string != line) whose.Content = line;
+        trouble.SetIfChanged(r.Trouble switch
+        {
+            null => "",
+            { Failed: { } why } => L($"Het geluid van de anderen wordt niet opgenomen, je microfoon wel. {why}"),
+            _ => L($"Er is geluid van {from}, maar het komt niet binnen. Kies hierboven een andere app, of 'Alle apps'."),
+        });
+        trouble.Show(r.Trouble != null);
     }
 }
 

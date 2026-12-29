@@ -83,11 +83,11 @@ public static class Skills
         : L("Je hebt skills: instructies per onderwerp, met geteste commando's. Laad een skill met use_skill voordat je aan dat onderwerp werkt, en volg hem op:")
           + "\n" + string.Join("\n", skills.Select(s => $"- {s.Name}: {s.Description}"));
 
-    public static string Run(ToolCall call, IReadOnlyList<Skill>? skills = null, int? limit = null)
+    public static string Run(ToolCall call, IReadOnlyList<Skill>? skills = null, int? limit = null, bool commands = true)
     {
         skills ??= All;
         var name = (WorkspaceTools.Str(WorkspaceTools.Args(call), "name") ?? "").Trim();
-        if (skills.FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } found) return Text(found, limit);
+        if (skills.FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } found) return Text(found, limit, commands);
         return $"There is no skill named \"{name}\". Available: " + string.Join(", ", skills.Select(s => s.Name));
     }
 
@@ -95,12 +95,15 @@ public static class Skills
     /// for another platform (the Mac's) gets its Mac folder replaced by the real one and a note on what differs here. `limit`: the
     /// most characters of the body the conversation can take. A longer skill keeps its start, then gets the headings of the rest and
     /// where its file is, so the model reads the parts it needs (on the Mac a 71 KB C64 skill did not fit next to a question in a
-    /// 24-32K context: the engine refused the whole request).</summary>
-    public static string Text(Skill s, int? limit = null)
+    /// 24-32K context: the engine refused the whole request).
+    /// `commands`: false on the shared chat page, where none can be run and nothing outside the folder is read.</summary>
+    public static string Text(Skill s, int? limit = null, bool commands = true)
     {
         var body = s.Body;
         var head = $"# Skill: {s.Name}\n\n";
-        if (s.Folder is { } folder)
+        if (!commands)
+            head += "Commands cannot be run in this conversation: use what this skill explains, skip its commands and scripts, and never say you ran one.\n\n";
+        else if (s.Folder is { } folder)
         {
             // "$HOME/Library/Application Support/MacAIMagic/Skills/c64-basic-v2" and "~/Library/…": the folder on this pc
             body = MacSkillFolder.Replace(body, folder.Replace("$", "$$"));
@@ -112,7 +115,7 @@ public static class Skills
                     + "emulator) may be installed elsewhere here or not at all: look for them before you use them.\n";
             head += "\n";
         }
-        if (limit is { } most && body.Length > most) body = Shortened(body, most, s.Folder is { } f ? Path.Combine(f, "SKILL.md") : null);
+        if (limit is { } most && body.Length > most) body = Shortened(body, most, commands && s.Folder is { } f ? Path.Combine(f, "SKILL.md") : null);
         return head + body;
     }
 
